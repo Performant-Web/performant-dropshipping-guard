@@ -31,6 +31,13 @@ class JobsTest extends WP_UnitTestCase {
 	 */
 	private bool $throw = false;
 
+	/**
+	 * Whether the batch should cancel its own run, while it holds the lock.
+	 *
+	 * @var bool
+	 */
+	private bool $cancel_in_batch = false;
+
 	public function set_up() {
 		parent::set_up();
 		$this->clean();
@@ -42,6 +49,9 @@ class JobsTest extends WP_UnitTestCase {
 				'batch'   => function ( array $state ): array {
 					if ( $this->throw ) {
 						throw new RuntimeException( 'secret@example.com' );
+					}
+					if ( $this->cancel_in_batch ) {
+						Jobs::cancel( 'test' );
 					}
 					$done = min( 450, $state['done'] + 200 );
 					return array(
@@ -70,8 +80,9 @@ class JobsTest extends WP_UnitTestCase {
 		delete_option( 'perfguard_jobs' );
 		delete_option( 'perfguard_joblock_test' );
 		wp_clear_scheduled_hook( 'perfguard_job_test' );
-		$this->done_calls = array();
-		$this->throw      = false;
+		$this->done_calls      = array();
+		$this->throw           = false;
+		$this->cancel_in_batch = false;
 	}
 
 	public function test_three_batches_finish_the_run() {
@@ -104,6 +115,16 @@ class JobsTest extends WP_UnitTestCase {
 		Jobs::run_next( 'test' );
 		$this->assertSame( 200, Jobs::status( 'test' )['progress']['done'] );
 		$this->assertCount( 1, $this->done_calls );
+	}
+
+	public function test_cancel_during_a_batch_ends_the_run_after_it() {
+		Jobs::start( 'test', array( 'done' => 0 ) );
+		$this->cancel_in_batch = true;
+		Jobs::run_next( 'test' );
+
+		$this->assertFalse( Jobs::running( 'test' ) );
+		$this->assertSame( array( true ), $this->done_calls );
+		$this->assertFalse( wp_next_scheduled( 'perfguard_job_test' ) );
 	}
 
 	public function test_a_throwing_batch_ends_the_run_with_one_event() {
@@ -161,6 +182,9 @@ class JobsTest extends WP_UnitTestCase {
 		Jobs::cancel( 'test' );
 	}
 
+	/**
+	 * WordPress 6.6 changed the stored autoload value from 'no' to 'off', so both count as not autoloaded.
+	 */
 	public function test_the_option_is_not_autoloaded() {
 		Jobs::start( 'test', array( 'done' => 0 ) );
 		$autoload = $GLOBALS['wpdb']->get_var( "SELECT autoload FROM {$GLOBALS['wpdb']->options} WHERE option_name = 'perfguard_jobs'" );
