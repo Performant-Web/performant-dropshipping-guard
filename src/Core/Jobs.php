@@ -11,18 +11,14 @@ use Throwable;
 
 /**
  * Knows nothing about products. A job is a name and a batch callable; each batch is one scheduled hook,
- * on Action Scheduler when it is loaded and on a single WP-Cron event otherwise. One run per job, one batch
- * at a time (a lock option), and a failing batch ends the run instead of retrying it (STANDARDS N8).
+ * on Action Scheduler when it is loaded and on a single WP-Cron event otherwise (JobScheduler). One run per
+ * job, one batch at a time (JobLock), and a failing batch ends the run instead of retrying it (STANDARDS N8).
  *
  * @phpstan-type Run array{running: bool, state: array<mixed>, progress: array{done: int, total: int}, started: int, cancel: bool, error: string}
  */
 final class Jobs {
 
-	private const OPTION     = 'perfguard_jobs';
-	private const LOCK       = 'perfguard_joblock_';
-	private const HOOK       = 'perfguard_job_';
-	private const GROUP      = 'perfguard';
-	private const STALE_LOCK = 300;
+	private const OPTION = 'perfguard_jobs';
 
 	/**
 	 * Registered jobs, by name.
@@ -30,13 +26,6 @@ final class Jobs {
 	 * @var array<string, array{batch: callable, time_limit: int, on_done: ?callable}>
 	 */
 	private static array $jobs = array();
-
-	/**
-	 * A forced runner, or null to detect one.
-	 *
-	 * @var ?string
-	 */
-	private static ?string $runner = null;
 
 	/**
 	 * Register a job and the hook that runs its batches.
@@ -50,8 +39,10 @@ final class Jobs {
 			'time_limit' => max( 1, (int) ( $args['time_limit'] ?? 20 ) ),
 			'on_done'    => $args['on_done'] ?? null,
 		);
-		if ( ! has_action( self::HOOK . $name ) ) {
-			add_action( self::HOOK . $name, static fn () => self::run_next( $name ) );
+
+		$hook = JobScheduler::hook( $name );
+		if ( ! has_action( $hook ) ) {
+			add_action( $hook, static fn () => self::run_next( $name ) );
 		}
 	}
 
@@ -61,7 +52,7 @@ final class Jobs {
 	 * @param ?string $runner The runner.
 	 */
 	public static function use_runner( ?string $runner ): void {
-		self::$runner = $runner;
+		JobScheduler::use_runner( $runner );
 	}
 
 	/**
@@ -89,7 +80,7 @@ final class Jobs {
 				'error'    => '',
 			)
 		);
-		self::schedule( $name );
+		JobScheduler::schedule( $name );
 
 		return true;
 	}
@@ -101,24 +92,12 @@ final class Jobs {
 	 */
 	public static function run_next( string $name ): void {
 		$run = self::run( $name );
-		if ( ! isset( self::$jobs[ $name ] ) || null === $run || ! $run['running'] || ! self::lock( $name ) ) {
+		if ( ! isset( self::$jobs[ $name ] ) || null === $run || ! $run['running'] || ! JobLock::take( $name ) ) {
 			return;
 		}
 
-		$job      = self::$jobs[ $name ];
-		$deadline = microtime( true ) + $job['time_limit'];
-		$result   = null;
-		try {
-			$result = call_user_func( $job['batch'], $run['state'], $deadline );
-		} catch ( Throwable $e ) {
-			Events::failure(
-				'job_error',
-				array(
-					'job'   => $name,
-					'class' => strtolower( ( new \ReflectionClass( $e ) )->getShortName() ),
-				)
-			);
-		}
+		$deadline = microtime( true ) + self::$jobs[ $name ]['time_limit'];
+		$result   = self::call_batch( $name, $run, $deadline );
 
 		$latest = self::run( $name ) ?? $run;
 		if ( null === $result ) {
@@ -138,8 +117,8 @@ final class Jobs {
 			self::finish( $name, $latest, false );
 		} else {
 			self::save( $name, $latest );
-			self::unlock( $name );
-			self::schedule( $name );
+			JobLock::release( $name );
+			JobScheduler::schedule( $name );
 		}
 	}
 
@@ -153,10 +132,10 @@ final class Jobs {
 		if ( null === $run || ! $run['running'] ) {
 			return;
 		}
-		if ( self::lock_held( $name ) ) {
+		if ( JobLock::held( $name ) ) {
 			$run['cancel'] = true;
 			self::save( $name, $run );
-			self::unschedule( $name );
+			JobScheduler::unschedule( $name );
 			return;
 		}
 		self::finish( $name, $run, true, false );
@@ -200,7 +179,31 @@ final class Jobs {
 	public static function unschedule_all(): void {
 		$names = array_unique( array_merge( array_keys( self::$jobs ), array_keys( self::all() ) ) );
 		foreach ( $names as $name ) {
-			self::unschedule( (string) $name );
+			JobScheduler::unschedule( (string) $name );
+		}
+	}
+
+	/**
+	 * Call one batch. A throwable is logged by its class only (never its message) and ends the run.
+	 *
+	 * @param string $name     Job name.
+	 * @param array  $run      The run record before the batch.
+	 * @phpstan-param Run $run
+	 * @param float  $deadline The time (microtime) by which the batch should return.
+	 * @return mixed The batch's return value, or null when it threw.
+	 */
+	private static function call_batch( string $name, array $run, float $deadline ): mixed {
+		try {
+			return call_user_func( self::$jobs[ $name ]['batch'], $run['state'], $deadline );
+		} catch ( Throwable $e ) {
+			Events::failure(
+				'job_error',
+				array(
+					'job'   => $name,
+					'class' => strtolower( ( new \ReflectionClass( $e ) )->getShortName() ),
+				)
+			);
+			return null;
 		}
 	}
 
@@ -217,106 +220,14 @@ final class Jobs {
 		$run['running'] = false;
 		$run['cancel']  = false;
 		self::save( $name, $run );
-		self::unschedule( $name );
+		JobScheduler::unschedule( $name );
 		if ( $unlock ) {
-			self::unlock( $name );
+			JobLock::release( $name );
 		}
 		$on_done = self::$jobs[ $name ]['on_done'] ?? null;
 		if ( null !== $on_done ) {
 			call_user_func( $on_done, $run['state'], $cancelled );
 		}
-	}
-
-	/**
-	 * Schedule the next batch to run now.
-	 *
-	 * @param string $name Job name.
-	 */
-	private static function schedule( string $name ): void {
-		$hook = self::HOOK . $name;
-		if ( 'action-scheduler' === self::runner() ) {
-			if ( ! self::as( 'as_has_scheduled_action', $hook, array(), self::GROUP ) ) {
-				self::as( 'as_enqueue_async_action', $hook, array(), self::GROUP );
-			}
-		} elseif ( ! wp_next_scheduled( $hook ) ) {
-			wp_schedule_single_event( time(), $hook );
-		}
-	}
-
-	/**
-	 * Remove this job's scheduled batches from both runners.
-	 *
-	 * @param string $name Job name.
-	 */
-	private static function unschedule( string $name ): void {
-		$hook = self::HOOK . $name;
-		wp_clear_scheduled_hook( $hook );
-		if ( function_exists( 'as_unschedule_all_actions' ) && did_action( 'action_scheduler_init' ) ) {
-			self::as( 'as_unschedule_all_actions', $hook, array(), self::GROUP );
-		}
-	}
-
-	/**
-	 * Call an Action Scheduler function by name; it is optional, so static analysis can't see it.
-	 *
-	 * @param string $function_name The function.
-	 * @param mixed  ...$args       Its arguments.
-	 * @return mixed
-	 */
-	private static function as( string $function_name, mixed ...$args ): mixed {
-		return ( $function_name )( ...$args ); // @phpstan-ignore callable.nonCallable
-	}
-
-	/**
-	 * The runner in use.
-	 *
-	 * @return string 'action-scheduler' or 'wp-cron'.
-	 */
-	private static function runner(): string {
-		if ( null !== self::$runner ) {
-			return self::$runner;
-		}
-
-		return function_exists( 'as_enqueue_async_action' ) && did_action( 'action_scheduler_init' ) ? 'action-scheduler' : 'wp-cron';
-	}
-
-	/**
-	 * Take the per-job lock; an atomic insert. A lock older than five minutes is stale and replaced.
-	 *
-	 * @param string $name Job name.
-	 * @return bool
-	 */
-	private static function lock( string $name ): bool {
-		if ( add_option( self::LOCK . $name, time(), '', false ) ) {
-			return true;
-		}
-		if ( self::lock_held( $name ) ) {
-			return false;
-		}
-		delete_option( self::LOCK . $name );
-
-		return add_option( self::LOCK . $name, time(), '', false );
-	}
-
-	/**
-	 * Whether a fresh lock exists.
-	 *
-	 * @param string $name Job name.
-	 * @return bool
-	 */
-	private static function lock_held( string $name ): bool {
-		$taken = get_option( self::LOCK . $name );
-
-		return false !== $taken && time() - (int) $taken <= self::STALE_LOCK;
-	}
-
-	/**
-	 * Release the lock.
-	 *
-	 * @param string $name Job name.
-	 */
-	private static function unlock( string $name ): void {
-		delete_option( self::LOCK . $name );
 	}
 
 	/**
