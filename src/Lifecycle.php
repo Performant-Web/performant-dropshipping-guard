@@ -1,0 +1,169 @@
+<?php
+/**
+ * Requirements, compatibility declarations, activation, migrations, privacy text and uninstall.
+ *
+ * @package Performant\DropshippingGuard
+ */
+
+namespace Performant\DropshippingGuard;
+
+/**
+ * The plugin's lifecycle (SPEC §9, §11, §13, §14). Single site; multisite is milestone 4.
+ */
+final class Lifecycle {
+
+	public const SCHEMA         = 1;
+	public const VERSION_OPTION = 'perfguard_version';
+	public const KEEP_OPTION    = 'perfguard_keep_data';
+
+	/**
+	 * Options kept when "Keep data" is on.
+	 */
+	private const KEPT_OPTIONS = array( 'perfguard_settings', 'perfguard_version', 'perfguard_events' );
+
+	/**
+	 * Options removed always.
+	 */
+	private const OPTIONS = array( 'perfguard_keep_data', 'perfguard_state', 'perfguard_pending', 'perfguard_jobs', 'perfguard_joblock_check' );
+
+	private const META_KEYS = array(
+		'_perfguard_status',
+		'_perfguard_price_ex',
+		'_perfguard_cost',
+		'_perfguard_margin_pct',
+		'_perfguard_sort',
+		'_perfguard_revenue',
+		'_perfguard_margin',
+		'_perfguard_checked',
+		'_perfguard_reviewed',
+	);
+
+	private const CRON_HOOKS = array( 'perfguard_job_check', 'perfguard_daily_check' );
+
+	/**
+	 * Test seam: a stubbed WooCommerce version (string, or null for "not loaded"); false means no stub.
+	 *
+	 * @var string|false|null
+	 */
+	private static $wc_version_stub = false;
+
+	/**
+	 * Replace the detected WooCommerce version. Tests only; false removes the stub.
+	 *
+	 * @param string|false|null $version Version, null for "not loaded", false for no stub.
+	 */
+	public static function stub_wc_version( $version ): void {
+		self::$wc_version_stub = $version;
+	}
+
+	/**
+	 * Whether WooCommerce is loaded at a supported version.
+	 */
+	public static function requirements_met(): bool {
+		return array() === Requirements::woocommerce_unmet( self::wc_version() );
+	}
+
+	/**
+	 * Run on plugins_loaded. Returns false, with only the notice registered, when WooCommerce is unsupported.
+	 */
+	public static function boot(): bool {
+		if ( ! self::requirements_met() ) {
+			add_action( 'admin_notices', array( Requirements::class, 'render_notice' ) );
+			return false;
+		}
+		add_action( 'before_woocommerce_init', array( self::class, 'declare_compatibility' ) );
+		add_action( 'admin_init', array( self::class, 'add_privacy_text' ) );
+		self::maybe_upgrade();
+		return true;
+	}
+
+	/**
+	 * Tell WooCommerce the plugin works with its order tables (HPOS) and the cart and checkout blocks
+	 * (STANDARDS §7.3).
+	 */
+	public static function declare_compatibility(): void {
+		if ( class_exists( \Automattic\WooCommerce\Utilities\FeaturesUtil::class ) ) {
+			\Automattic\WooCommerce\Utilities\FeaturesUtil::declare_compatibility( 'custom_order_tables', PERFGUARD_FILE, true );
+			\Automattic\WooCommerce\Utilities\FeaturesUtil::declare_compatibility( 'cart_checkout_blocks', PERFGUARD_FILE, true );
+		}
+	}
+
+	/**
+	 * Activation: writes the schema version. No request, no schedule, no notice.
+	 */
+	public static function activate(): void {
+		if ( ! Requirements::are_met( PHP_VERSION, get_bloginfo( 'version' ) ) || ! self::requirements_met() ) {
+			return;
+		}
+		add_option( self::VERSION_OPTION, (string) self::SCHEMA, '', true );
+	}
+
+	/**
+	 * Deactivation keeps every option and meta key (SPEC §14); later components add stopping their jobs here.
+	 */
+	public static function deactivate(): void {
+	}
+
+	/**
+	 * Run the ordered migrations when the stored schema is older. The option is autoloaded: no query when current.
+	 */
+	public static function maybe_upgrade(): void {
+		$stored = (int) get_option( self::VERSION_OPTION, 0 );
+		if ( $stored >= self::SCHEMA ) {
+			return;
+		}
+		// No migrations in v0.1: it is the first version.
+		update_option( self::VERSION_OPTION, (string) self::SCHEMA, true );
+	}
+
+	/**
+	 * Suggested privacy policy text (CORE C13). No exporter or eraser: nothing about customers is stored.
+	 */
+	public static function add_privacy_text(): void {
+		if ( ! function_exists( 'wp_add_privacy_policy_content' ) ) {
+			return;
+		}
+		wp_add_privacy_policy_content(
+			'Performant Dropshipping Guard',
+			wp_kses_post(
+				'<p>' . __( 'Performant Dropshipping Guard stores cost and margin figures about your products and orders in your site\'s database. It stores nothing about your customers and contacts no outside service.', 'performant-dropshipping-guard' ) . '</p>'
+			)
+		);
+	}
+
+	/**
+	 * Remove what the plugin created (SPEC §14), keeping data when "Keep data" is on.
+	 */
+	public static function uninstall(): void {
+		$keep = (bool) get_option( self::KEEP_OPTION, false );
+
+		foreach ( self::CRON_HOOKS as $hook ) {
+			wp_unschedule_hook( $hook );
+		}
+		if ( function_exists( 'as_unschedule_all_actions' ) ) {
+			as_unschedule_all_actions( '', array(), 'perfguard' );
+		}
+		foreach ( self::OPTIONS as $option ) {
+			delete_option( $option );
+		}
+		if ( $keep ) {
+			return;
+		}
+		foreach ( self::KEPT_OPTIONS as $option ) {
+			delete_option( $option );
+		}
+		foreach ( self::META_KEYS as $key ) {
+			delete_post_meta_by_key( $key );
+		}
+	}
+
+	/**
+	 * The WooCommerce version, or null when it is not loaded.
+	 */
+	private static function wc_version(): ?string {
+		if ( false !== self::$wc_version_stub ) {
+			return self::$wc_version_stub;
+		}
+		return defined( 'WC_VERSION' ) ? WC_VERSION : null;
+	}
+}

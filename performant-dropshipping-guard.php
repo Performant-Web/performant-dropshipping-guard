@@ -6,7 +6,7 @@
  * Requires at least: 6.8
  * Requires PHP:      8.0
  * Requires Plugins:  woocommerce
- * WC requires at least: 11.2
+ * WC requires at least: 10.3
  * WC tested up to:     11.3
  * Author:            Performant
  * Author URI:        https://performantweb.com/
@@ -39,3 +39,6 @@ require_once __DIR__ . '/src/Autoloader.php';
 Performant\DropshippingGuard\Autoloader::register( __DIR__ . '/src' );
 
 add_action( 'plugins_loaded', array( Performant\DropshippingGuard\Plugin::class, 'boot' ) );
+
+register_activation_hook( __FILE__, array( Performant\DropshippingGuard\Lifecycle::class, 'activate' ) );
+register_deactivation_hook( __FILE__, array( Performant\DropshippingGuard\Lifecycle::class, 'deactivate' ) );
