@@ -1,0 +1,189 @@
+<?php
+/**
+ * The F3 order sums and result table (SPEC §8 F3).
+ *
+ * @package Performant\DropshippingGuard
+ */
+
+namespace Performant\DropshippingGuard\Rules;
+
+use InvalidArgumentException;
+use Performant\DropshippingGuard\Money;
+
+/**
+ * Pure: an order's product lines in, its result out. Never reads the database.
+ */
+final class OrderRules {
+
+	/** Statuses that make an order flagged (SPEC §8 F3, "Words used"). */
+	public const FLAGGED = array( 'below_cost', 'under_min' );
+
+	private const KEYS = array( 'lines', 'order_currency', 'store_currency', 'min_margin', 'decimals' );
+
+	/**
+	 * Evaluate one order.
+	 *
+	 * @param array $in Facts: lines (item_id, revenue, cost), order_currency, store_currency, min_margin, decimals.
+	 * @phpstan-param array<string, mixed> $in
+	 * @return array<string, mixed>
+	 * @throws InvalidArgumentException When a key is missing.
+	 */
+	public static function evaluate( array $in ): array {
+		foreach ( self::KEYS as $key ) {
+			if ( ! array_key_exists( $key, $in ) ) {
+				throw new InvalidArgumentException( esc_html( "Missing input key: $key" ) );
+			}
+		}
+		$d   = (int) $in['decimals'];
+		$out = array(
+			'status'     => 'other_currency',
+			'revenue'    => null,
+			'cost'       => null,
+			'margin'     => null,
+			'margin_pct' => null,
+			'lines'      => array(),
+		);
+		// Decided before any line is read: a foreign-currency order's lines are not compared.
+		if ( $in['order_currency'] !== $in['store_currency'] ) {
+			return $out;
+		}
+
+		$sums = self::sum_lines( (array) $in['lines'], $d );
+
+		$out['lines'] = $sums['lines'];
+		if ( ! $sums['has_cost'] ) {
+			$out['status'] = 'no_cost';
+			return $out;
+		}
+
+		$m = Money::margin( $sums['revenue'], $sums['cost'], $d );
+
+		$out['revenue']    = $sums['revenue'];
+		$out['cost']       = $sums['cost'];
+		$out['margin']     = $m;
+		$out['margin_pct'] = Money::margin_pct( $sums['revenue'], $m );
+		$out['status']     = self::status( $sums['below'], $out['margin_pct'], (float) $in['min_margin'] );
+		return $out;
+	}
+
+	/**
+	 * The label of a stored slug.
+	 *
+	 * @param string $status Slug.
+	 */
+	public static function label( string $status ): string {
+		$labels = array(
+			'other_currency' => __( 'Not checked: other currency', 'performant-dropshipping-guard' ),
+			'no_cost'        => __( 'No cost recorded', 'performant-dropshipping-guard' ),
+			'below_cost'     => __( 'Sold below cost', 'performant-dropshipping-guard' ),
+			'under_min'      => __( 'Under your minimum', 'performant-dropshipping-guard' ),
+			'ok'             => __( 'OK', 'performant-dropshipping-guard' ),
+		);
+		return $labels[ $status ] ?? $status;
+	}
+
+	/**
+	 * The fix text for a result; '' when none applies.
+	 *
+	 * @param array  $result         evaluate() result.
+	 * @phpstan-param array<string, mixed> $result
+	 * @param float  $min_margin     Minimum margin %.
+	 * @param string $order_currency Order currency.
+	 * @param string $store_currency Store currency.
+	 */
+	public static function fix( array $result, float $min_margin, string $order_currency, string $store_currency ): string {
+		switch ( $result['status'] ?? '' ) {
+			case 'other_currency':
+				/* translators: 1: store currency, 2: order currency. */
+				return sprintf( __( 'Costs are in %1$s; this order is in %2$s.', 'performant-dropshipping-guard' ), $store_currency, $order_currency );
+			case 'no_cost':
+				return __( 'WooCommerce records costs on orders placed while Cost of Goods Sold is on and the products have a cost.', 'performant-dropshipping-guard' );
+			case 'below_cost':
+				return __( "Check the supplier's price before you place this order. The lines below cost are marked.", 'performant-dropshipping-guard' );
+			case 'under_min':
+				/* translators: 1: margin %, 2: minimum margin %. */
+				return sprintf( __( 'Margin %1$s%%, under your %2$s%% minimum.', 'performant-dropshipping-guard' ), Money::format( (float) $result['margin_pct'], 2 ), Money::format( $min_margin, 2 ) );
+		}
+		return '';
+	}
+
+	/**
+	 * Whether a stored status makes the order flagged.
+	 *
+	 * @param string|null $status Slug, or null when the order has none.
+	 */
+	public static function is_flagged( ?string $status ): bool {
+		return null !== $status && in_array( $status, self::FLAGGED, true );
+	}
+
+	/**
+	 * Rounded line amounts, and the order's sums over the lines with cost.
+	 *
+	 * @param array $lines Lines: item_id, revenue, cost.
+	 * @phpstan-param array<int, array<string, mixed>> $lines
+	 * @param int   $d     Decimals.
+	 * @return array<string, mixed>
+	 */
+	private static function sum_lines( array $lines, int $d ): array {
+		$sums = array(
+			'lines'    => array(),
+			'revenue'  => 0.0,
+			'cost'     => 0.0,
+			'below'    => false,
+			'has_cost' => false,
+		);
+		foreach ( $lines as $line ) {
+			$row = self::line( $line, $d );
+
+			$sums['lines'][] = $row;
+			if ( $row['without_cost'] ) {
+				continue;
+			}
+			$sums['has_cost'] = true;
+			$sums['revenue'] += $row['revenue'];
+			$sums['cost']    += $row['cost'];
+			$sums['below']    = $sums['below'] || $row['below'];
+		}
+		$sums['revenue'] = Money::round( $sums['revenue'], $d );
+		$sums['cost']    = Money::round( $sums['cost'], $d );
+		return $sums;
+	}
+
+	/**
+	 * One line, rounded. A line whose rounded cost is 0 is without cost and is never below cost.
+	 *
+	 * @param array $line Line: item_id, revenue, cost.
+	 * @phpstan-param array<string, mixed> $line
+	 * @param int   $d    Decimals.
+	 * @return array<string, mixed>
+	 */
+	private static function line( array $line, int $d ): array {
+		$revenue = Money::round( (float) $line['revenue'], $d );
+		$cost    = Money::round( (float) $line['cost'], $d );
+		$without = 0.0 === $cost;
+		return array(
+			'item_id'      => $line['item_id'],
+			'revenue'      => $revenue,
+			'cost'         => $cost,
+			'without_cost' => $without,
+			'below'        => ! $without && $revenue < $cost,
+		);
+	}
+
+	/**
+	 * The first matching status of the table (SPEC §8 F3), for an order that has cost.
+	 *
+	 * @param bool       $below      A line with cost is below cost.
+	 * @param float|null $margin_pct Margin %, null when revenue is 0.
+	 * @param float      $min        Minimum margin %.
+	 */
+	private static function status( bool $below, ?float $margin_pct, float $min ): string {
+		if ( $below ) {
+			return 'below_cost';
+		}
+		if ( $min > 0 && null !== $margin_pct && $margin_pct < $min ) {
+			return 'under_min';
+		}
+		return 'ok';
+	}
+}
