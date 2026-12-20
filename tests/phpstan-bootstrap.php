@@ -36,3 +36,42 @@ if ( ! class_exists( 'WC_Tax' ) ) {
 		}
 	}
 }
+
+if ( ! class_exists( 'WC_Product' ) ) {
+	/**
+	 * Stub of the WooCommerce product class, for PHPStan only.
+	 */
+	class WC_Product { // phpcs:ignore Generic.Files.OneObjectStructurePerFile,Universal.Files.SeparateFunctionsFromOO
+		/**
+		 * Cost including inheritance.
+		 *
+		 * @return float
+		 */
+		public function get_cogs_total_value() {
+			return 0.0;
+		}
+	}
+}
+
+if ( ! function_exists( 'wc_get_price_decimals' ) ) {
+	/**
+	 * Stub, for PHPStan only.
+	 *
+	 * @return int
+	 */
+	function wc_get_price_decimals() { // phpcs:ignore Universal.Files.SeparateFunctionsFromOO
+		return 2;
+	}
+}
+
+if ( ! function_exists( 'wc_price' ) ) {
+	/**
+	 * Stub, for PHPStan only.
+	 *
+	 * @param float $price Price.
+	 * @return string
+	 */
+	function wc_price( $price ) { // phpcs:ignore Universal.Files.SeparateFunctionsFromOO
+		return (string) $price;
+	}
+}
