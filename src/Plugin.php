@@ -35,6 +35,8 @@ final class Plugin {
 
 		Jobs\CheckJob::register();
 
+		Jobs\DailyCheck::register();
+
 		Listeners::register();
 
 		Rest::register();

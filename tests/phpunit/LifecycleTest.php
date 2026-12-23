@@ -83,6 +83,19 @@ class LifecycleTest extends WP_UnitTestCase {
 		$this->assertSeeded( $id, true );
 	}
 
+	public function test_deactivate_unschedules_the_daily_check_and_keeps_its_options(): void {
+		Lifecycle::stub_wc_version( '10.3.0' );
+		Lifecycle::activate();
+		update_option( 'perfguard_settings', array( 'daily' => true ) );
+		$this->assertNotFalse( wp_next_scheduled( 'perfguard_daily_check' ) );
+
+		Lifecycle::deactivate();
+
+		$this->assertFalse( wp_next_scheduled( 'perfguard_daily_check' ) );
+		$this->assertSame( array( 'daily' => true ), get_option( 'perfguard_settings' ) );
+		$this->assertSame( '1', get_option( 'perfguard_version' ) );
+	}
+
 	public function test_uninstall_removes_everything() {
 		$id = self::factory()->post->create();
 		$this->seed( $id );
