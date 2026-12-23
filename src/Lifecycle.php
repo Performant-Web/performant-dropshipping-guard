@@ -7,6 +7,9 @@
 
 namespace Performant\DropshippingGuard;
 
+use Performant\DropshippingGuard\Core\Jobs;
+use Performant\DropshippingGuard\Jobs\CheckJob;
+
 /**
  * The plugin's lifecycle (SPEC §9, §11, §13, §14). Single site; multisite is milestone 4.
  */
@@ -97,12 +100,19 @@ final class Lifecycle {
 		}
 		add_option( self::VERSION_OPTION, (string) self::SCHEMA, '', true );
 		Settings::add_defaults();
+		// The job is registered on plugins_loaded, which has passed in the activation request.
+		CheckJob::register();
+		// A WP_Error (Cost of Goods Sold off) is fine: nothing starts (SPEC §14).
+		CheckJob::request_full();
 	}
 
 	/**
-	 * Deactivation keeps every option and meta key (SPEC §14); later components add stopping their jobs here.
+	 * Deactivation keeps every option and meta key (SPEC §14) and stops the check job and its schedule.
 	 */
 	public static function deactivate(): void {
+		CheckJob::register();
+		CheckJob::cancel();
+		Jobs::unschedule_all();
 	}
 
 	/**

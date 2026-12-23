@@ -33,6 +33,8 @@ final class Plugin {
 			return;
 		}
 
+		Jobs\CheckJob::register();
+
 		/**
 		 * Fires once the plugin has booted.
 		 */

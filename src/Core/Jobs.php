@@ -174,6 +174,16 @@ final class Jobs {
 	}
 
 	/**
+	 * A run's state, for the job's own progress line.
+	 *
+	 * @param string $name Job name.
+	 * @return array<mixed>
+	 */
+	public static function state( string $name ): array {
+		return self::run( $name )['state'] ?? array();
+	}
+
+	/**
 	 * Remove every scheduled batch, for deactivation.
 	 */
 	public static function unschedule_all(): void {
