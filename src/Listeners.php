@@ -47,6 +47,53 @@ final class Listeners {
 			add_action( $hook, array( self::class, 'on_save' ) );
 		}
 		add_action( 'transition_post_status', array( self::class, 'on_transition' ), 10, 3 );
+		foreach ( self::check_statuses() as $status ) {
+			add_action( 'woocommerce_order_status_' . $status, array( self::class, 'order_status' ), 10, 2 );
+		}
+	}
+
+	/**
+	 * The order statuses that trigger a check, without the wc- prefix (SPEC §8 F3).
+	 *
+	 * @return list<string>
+	 */
+	public static function check_statuses(): array {
+		$statuses = apply_filters( 'perfguard_check_statuses', array( 'processing', 'on-hold', 'completed' ) );
+		return array_values( array_filter( (array) $statuses, 'is_string' ) );
+	}
+
+	/**
+	 * An order reached a checked status: check it once, inline. Never throws, so checkout is never blocked.
+	 *
+	 * @param int         $order_id Order ID.
+	 * @param object|null $order    The order, when WooCommerce passes it.
+	 */
+	public static function order_status( $order_id, $order = null ): void {
+		$order_id = (int) $order_id;
+		try {
+			if ( ! get_option( 'perfguard_version' ) || ! Cogs::enabled() ) {
+				return;
+			}
+			if ( ! $order instanceof \WC_Order ) {
+				$order = wc_get_order( $order_id );
+			}
+			if ( ! $order instanceof \WC_Order || 'shop_order' !== $order->get_type() ) {
+				return;
+			}
+			if ( '' !== (string) $order->get_meta( '_perfguard_status', true, 'edit' ) ) {
+				return;
+			}
+			OrderChecker::check( $order );
+		} catch ( Throwable $e ) {
+			// The class only: a message could carry customer data (SPEC §6.6).
+			Events::failure(
+				'order_check_error',
+				array(
+					'order' => $order_id,
+					'class' => get_class( $e ),
+				)
+			);
+		}
 	}
 
 	/**

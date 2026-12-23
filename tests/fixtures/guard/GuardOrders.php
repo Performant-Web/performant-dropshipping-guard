@@ -38,6 +38,20 @@ class GuardOrders { // phpcs:ignore Generic.Files.OneObjectStructurePerFile,Word
 	}
 
 	/**
+	 * A lab order made the way an admin does: pending, WooCommerce's own cost fill, then processing.
+	 */
+	public static function admin_order(): int {
+		$products = self::products();
+		$order    = wc_create_order( array( 'status' => 'pending' ) );
+		$order->add_product( $products['Good hoodie'], 1 );
+		$order->calculate_totals();
+		$order->update_meta_data( self::FLAG, '1' );
+		$order->save();
+		$order->update_status( 'processing' );
+		return $order->get_id();
+	}
+
+	/**
 	 * Lab products by name.
 	 *
 	 * @return array<string,WC_Product>
