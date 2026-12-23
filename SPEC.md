@@ -424,7 +424,7 @@ Edge cases to test, each with its expected result: a price of 0 with a cost (`be
 
 ## 15. Open questions
 
-1. **Does `save_meta_data()` on a product leave its `date_modified` alone and fire no product save hook?** F1 assumes it does. *The developer confirms in milestone 1 with the F1 criterion; if it does not, results are written with `update_post_meta()` on the product's ID instead, and this section is updated.*
+1. **Does `save_meta_data()` on a product leave its `date_modified` alone and fire no product save hook?** *Answered in milestone 1: yes. `ProductCheckerTest` shows that after a check writes meta, the product's `post_modified_gmt` is unchanged and `woocommerce_update_product` did not fire again, so results are written through the product object.*
 2. **With HPOS and compatibility sync on, does `save_meta_data()` on an order reach the posts copy?** *The developer confirms in milestone 2 in the sync-on run; if not, `OrderChecker` calls `$order->save()` once after writing, which WooCommerce's HPOS guide describes as the supported write.*
 3. **Does `wc_get_orders()` with `meta_query` give the same results with the posts storage as with HPOS?** WooCommerce's HPOS query guide documents it for HPOS. *The developer confirms in milestone 2 in the posts-storage run.*
 4. **The exact hook names for a tax rate added, changed or deleted, for the Cost of Goods Sold switch changing, and the three `woocommerce_rest_prepare_*` filters of §13**, read from WooCommerce's source; and that `woocommerce_order_status_<status>` fires for an order created directly in that status (F3; confirmed in milestone 2). *The developer records them here in milestone 3.*
