@@ -44,6 +44,7 @@ final class Lifecycle {
 
 	private const BATCH          = 10000;
 	private const SITES_PER_PAGE = 100;
+	private const WALK_SECONDS   = 20;
 
 	/**
 	 * WooCommerce's order caches: the order data (with its meta) and the meta cache (OrdersTableDataStore).
@@ -101,12 +102,23 @@ final class Lifecycle {
 	}
 
 	/**
-	 * Activation: writes the schema version and schedules the daily check (SPEC §14). No request, no notice.
+	 * Activation (SPEC §14). No request, no notice. Network activation sets up only the site the request runs
+	 * on and walks no other site (SPEC §11): the others are set up on first use.
+	 *
+	 * @param bool $network_wide Whether activated for the whole network (unused: the same either way).
 	 */
-	public static function activate(): void {
+	public static function activate( $network_wide = false ): void { // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.Found -- the hook passes it.
 		if ( ! Requirements::are_met( PHP_VERSION, get_bloginfo( 'version' ) ) || ! self::requirements_met() ) {
 			return;
 		}
+		self::setup_site();
+	}
+
+	/**
+	 * Set up the current site: the version, the default settings, the daily schedule and, with Cost of Goods
+	 * Sold on, a first full check (SPEC §14).
+	 */
+	public static function setup_site(): void {
 		add_option( self::VERSION_OPTION, (string) self::SCHEMA, '', true );
 		Settings::add_defaults();
 		DailyCheck::schedule();
@@ -117,21 +129,71 @@ final class Lifecycle {
 	}
 
 	/**
-	 * Deactivation keeps every option and meta key (SPEC §14) and stops the check job and its schedules.
+	 * Set the site up the first time our screen opens or a WP-CLI command runs there (SPEC §11). The version
+	 * option is autoloaded: no query once set.
 	 */
-	public static function deactivate(): void {
+	public static function maybe_setup(): void {
+		if ( get_option( self::VERSION_OPTION ) || ! self::requirements_met() ) {
+			return;
+		}
+		self::setup_site();
+	}
+
+	/**
+	 * Deactivation keeps every option and meta key (SPEC §14) and stops the check job and its schedules. On a
+	 * network it walks the sites that were set up, 100 at a time, stopping to start new sites after 20 seconds.
+	 *
+	 * @param bool $network_wide Whether deactivated for the whole network.
+	 */
+	public static function deactivate( $network_wide = false ): void {
+		if ( ! $network_wide || ! is_multisite() ) {
+			self::stop_site();
+			return;
+		}
+		$started = microtime( true );
+		$offset  = 0;
+		do {
+			$ids = get_sites(
+				array(
+					'fields'  => 'ids',
+					'number'  => self::SITES_PER_PAGE,
+					'offset'  => $offset,
+					'orderby' => 'id',
+				)
+			);
+			foreach ( $ids as $id ) {
+				if ( microtime( true ) - $started > self::WALK_SECONDS ) {
+					return;
+				}
+				switch_to_blog( (int) $id );
+				if ( get_option( self::VERSION_OPTION ) ) {
+					self::stop_site();
+				}
+				restore_current_blog();
+			}
+			$offset += self::SITES_PER_PAGE;
+			$full    = count( $ids ) === self::SITES_PER_PAGE;
+		} while ( $full );
+	}
+
+	/**
+	 * Stop the check job and the schedules on the current site.
+	 */
+	private static function stop_site(): void {
 		CheckJob::register();
 		CheckJob::cancel();
 		Jobs::unschedule_all();
 		DailyCheck::unschedule();
+		wp_clear_scheduled_hook( DailyCheck::HOOK );
 	}
 
 	/**
-	 * Run the ordered migrations when the stored schema is older. The option is autoloaded: no query when current.
+	 * Run the ordered migrations when the stored schema is older. The option is autoloaded: no query when
+	 * current. A site that was never set up stays that way: setting the version is setup_site()'s (SPEC §11).
 	 */
 	public static function maybe_upgrade(): void {
 		$stored = (int) get_option( self::VERSION_OPTION, 0 );
-		if ( $stored >= self::SCHEMA ) {
+		if ( 0 === $stored || $stored >= self::SCHEMA ) {
 			return;
 		}
 		// No migrations in v0.1: it is the first version.

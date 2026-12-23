@@ -97,6 +97,29 @@ class LifecycleTest extends WP_UnitTestCase {
 		$this->assertSame( '1', get_option( 'perfguard_version' ) );
 	}
 
+	public function test_maybe_setup_sets_the_site_up_once_and_upgrade_does_not(): void {
+		Lifecycle::stub_wc_version( '10.3.0' );
+		delete_option( 'perfguard_version' );
+		delete_option( 'perfguard_settings' );
+		wp_clear_scheduled_hook( 'perfguard_daily_check' );
+		wc_get_container()->get( \Automattic\WooCommerce\Internal\Features\FeaturesController::class )->change_feature_enable( 'cost_of_goods_sold', true );
+
+		Lifecycle::maybe_upgrade();
+		$this->assertFalse( get_option( 'perfguard_version' ) );
+
+		Lifecycle::maybe_setup();
+		$this->assertSame( '1', get_option( 'perfguard_version' ) );
+		$settings = get_option( 'perfguard_settings' );
+		$this->assertIsArray( $settings );
+		$this->assertNotFalse( wp_next_scheduled( 'perfguard_daily_check' ) );
+		$progress = \Performant\DropshippingGuard\Jobs\CheckJob::progress();
+		$this->assertSame( 'full', $progress['kind'] ?? null );
+
+		Lifecycle::maybe_setup();
+		$this->assertSame( $settings, get_option( 'perfguard_settings' ) );
+		$this->assertCount( 1, array_filter( (array) _get_cron_array(), static fn( $e ) => isset( $e['perfguard_daily_check'] ) ) );
+	}
+
 	public function test_uninstall_removes_everything() {
 		$id = self::factory()->post->create();
 		$this->seed( $id );
