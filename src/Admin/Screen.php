@@ -195,11 +195,28 @@ final class Screen {
 	}
 
 	/**
-	 * The foot of every tab.
+	 * The foot of every tab: keep data, and Copy diagnostics (the block is built only on request).
 	 */
 	private static function foot(): void {
 		echo '<p class="perfguard-foot"><label><input type="checkbox" data-perfguard-keep value="1"' . checked( Settings::keep_data(), true, false ) . '> ';
 		echo esc_html__( 'Keep data when the plugin is deleted', 'performant-dropshipping-guard' ) . '</label> ';
-		echo '<span class="perfguard-saved" data-perfguard-saved></span></p>';
+		echo '<span class="perfguard-saved" data-perfguard-saved></span> ';
+		echo '<a href="' . esc_url( add_query_arg( 'diagnostics', '1' ) . '#perfguard-diagnostics' ) . '">' . esc_html__( 'Copy diagnostics', 'performant-dropshipping-guard' ) . '</a></p>';
+		// A read-only flag; the block holds no customer data.
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		if ( isset( $_GET['diagnostics'] ) && '1' === $_GET['diagnostics'] ) {
+			self::diagnostics_block();
+		}
+	}
+
+	/**
+	 * The diagnostics textarea, its help and the copy button.
+	 */
+	private static function diagnostics_block(): void {
+		echo '<div class="perfguard-diagnostics"><p><label for="perfguard-diagnostics">' . esc_html__( 'Diagnostics', 'performant-dropshipping-guard' ) . '</label></p>';
+		echo '<textarea id="perfguard-diagnostics" class="large-text code" readonly rows="20">' . esc_textarea( Status::diagnostics_text() ) . '</textarea>';
+		echo '<p class="description">' . esc_html__( 'Paste this into your support request. It holds no customer data.', 'performant-dropshipping-guard' ) . '</p>';
+		echo '<p><button type="button" class="button" data-perfguard-copy>' . esc_html__( 'Copy to clipboard', 'performant-dropshipping-guard' ) . '</button> ';
+		echo '<span aria-live="polite" data-perfguard-copied></span></p></div>';
 	}
 }

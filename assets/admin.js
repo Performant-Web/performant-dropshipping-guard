@@ -92,6 +92,24 @@
 		} );
 	}
 
+	var copy = document.querySelector( '[data-perfguard-copy]' );
+	if ( copy ) {
+		copy.addEventListener( 'click', function () {
+			var box = document.getElementById( 'perfguard-diagnostics' );
+			var out = document.querySelector( '[data-perfguard-copied]' );
+			var fallback = function () {
+				box.select();
+				out.textContent = 'Press Ctrl+C (Cmd+C on a Mac) to copy.';
+			};
+			if ( ! navigator.clipboard ) {
+				return fallback();
+			}
+			navigator.clipboard.writeText( box.value ).then( function () {
+				out.textContent = 'Copied.';
+			}, fallback );
+		} );
+	}
+
 	var line = document.querySelector( '[data-perfguard-progress]' );
 	if ( line ) {
 		setInterval( function () {
