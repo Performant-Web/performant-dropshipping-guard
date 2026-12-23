@@ -41,7 +41,7 @@ final class OrderChecker {
 		}
 
 		// Everything is computed before the first write: a throw leaves no partial result.
-		$result   = OrderRules::evaluate( self::facts( $order ) );
+		$result   = self::evaluate( $order );
 		$values   = self::values( $result );
 		$previous = $order->get_meta( self::STATUS, true, 'edit' );
 		$previous = '' === $previous ? null : (string) $previous;
@@ -74,6 +74,16 @@ final class OrderChecker {
 			'id'          => $order->get_id(),
 			'flagged_now' => $flagged_now,
 		);
+	}
+
+	/**
+	 * The result for the order's current items. Reads only; writes nothing.
+	 *
+	 * @param WC_Order $order Order.
+	 * @return array<string, mixed> OrderRules::evaluate()'s output, with lines.
+	 */
+	public static function evaluate( WC_Order $order ): array {
+		return OrderRules::evaluate( self::facts( $order ) );
 	}
 
 	/**

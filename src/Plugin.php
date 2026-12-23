@@ -41,6 +41,8 @@ final class Plugin {
 
 		Admin\Screen::register();
 
+		Admin\OrderBox::register();
+
 		/**
 		 * Fires once the plugin has booted.
 		 */

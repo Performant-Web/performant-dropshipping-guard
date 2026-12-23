@@ -1,0 +1,165 @@
+<?php
+/**
+ * OrderBox: SPEC §8 F4 The box.
+ *
+ * @package Performant\DropshippingGuard
+ */
+
+namespace Performant\DropshippingGuard\Tests;
+
+use Performant\DropshippingGuard\Admin\OrderBox;
+use Performant\DropshippingGuard\Admin\Screen;
+use Performant\DropshippingGuard\OrderChecker;
+use WP_UnitTestCase;
+
+/**
+ * Covers src/Admin/OrderBox.php.
+ */
+class OrderBoxTest extends WP_UnitTestCase {
+
+	/**
+	 * Lab order IDs by name.
+	 *
+	 * @var array<string,int>
+	 */
+	private array $ids = array();
+
+	public function set_up() {
+		parent::set_up();
+		if ( ! class_exists( 'GuardLab' ) ) {
+			$this->markTestSkipped( 'WooCommerce is not active.' );
+		}
+		\GuardLab::store();
+		$this->ids = \GuardOrders::orders();
+		\WC_Install::create_roles();
+		wp_roles()->for_site();
+		wc_get_container()->get( \Automattic\WooCommerce\Internal\Features\FeaturesController::class )->change_feature_enable( 'cost_of_goods_sold', true );
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'shop_manager' ) ) );
+	}
+
+	public function tear_down() {
+		\GuardOrders::teardown();
+		\GuardLab::teardown();
+		unset( $GLOBALS['wp_meta_boxes'], $GLOBALS['current_screen'] );
+		parent::tear_down();
+	}
+
+	private function render( $order ): string {
+		ob_start();
+		OrderBox::render( $order );
+		return (string) ob_get_clean();
+	}
+
+	private function status( int $id, string $status ): \WC_Order {
+		$order = wc_get_order( $id );
+		$order->set_status( $status );
+		$order->save();
+		return $order;
+	}
+
+	public function test_below_cost_order_shows_line_totals_and_buttons(): void {
+		$id = $this->ids['A below cost'];
+		$this->status( $id, 'processing' );
+		OrderChecker::check( $id );
+		$html = $this->render( wc_get_order( $id ) );
+		foreach ( array( 'Sold below cost', 'Below cost</span>', '55.00', '54.00', '1.00', '1.82%', 'Checked', 'Check again', 'Mark as reviewed' ) as $needle ) {
+			$this->assertStringContainsString( $needle, $html, $needle );
+		}
+		$order = wc_get_order( $id );
+		$order->update_meta_data( '_perfguard_reviewed', (string) time() );
+		$order->save_meta_data();
+		$html = $this->render( wc_get_order( $id ) );
+		$this->assertStringContainsString( 'Reviewed', $html );
+		$this->assertStringContainsString( 'Undo', $html );
+		$this->assertStringNotContainsString( 'Mark as reviewed', $html );
+	}
+
+	public function test_unchecked_orders(): void {
+		$this->status( $this->ids['C ok'], 'processing' );
+		$order = wc_get_order( $this->ids['C ok'] );
+		foreach ( array( '_perfguard_status', '_perfguard_checked', '_perfguard_revenue', '_perfguard_cost', '_perfguard_margin', '_perfguard_margin_pct' ) as $key ) {
+			$order->delete_meta_data( $key );
+		}
+		$order->save_meta_data();
+		$html = $this->render( wc_get_order( $this->ids['C ok'] ) );
+		$this->assertStringContainsString( 'Not checked yet.', $html );
+		$this->assertStringContainsString( 'Check now', $html );
+		$html = $this->render( wc_get_order( $this->ids['B under min'] ) );
+		$this->assertStringContainsString( 'Not checked yet.', $html );
+		$this->assertStringNotContainsString( '<button', $html );
+	}
+
+	public function test_changed_items_and_deleted_product(): void {
+		$id = $this->ids['A below cost'];
+		$this->status( $id, 'on-hold' );
+		OrderChecker::check( $id );
+		$this->assertStringNotContainsString( 'Items changed', $this->render( wc_get_order( $id ) ) );
+		$order = wc_get_order( $id );
+		$items = array_values( $order->get_items() );
+		$name  = $items[1]->get_name();
+		$items[0]->set_total( '30.00' );
+		$items[0]->save();
+		wp_delete_post( $items[1]->get_product_id(), true );
+		$html = $this->render( wc_get_order( $id ) );
+		$this->assertStringContainsString( 'Items changed since the check. Press Check again.', $html );
+		$this->assertStringContainsString( esc_html( $name ), $html );
+	}
+
+	public function test_registration_by_capability_and_storage(): void {
+		global $wp_meta_boxes;
+		$screen = OrderBox::screen_id();
+		$hpos   = wc_get_container()->get( \Automattic\WooCommerce\Internal\DataStores\Orders\CustomOrdersTableController::class )->custom_orders_table_usage_is_enabled();
+		$this->assertSame( $hpos ? wc_get_page_screen_id( 'shop-order' ) : 'shop_order', $screen );
+
+		$editor = self::factory()->user->create( array( 'role' => 'shop_manager' ) );
+		$user   = new \WP_User( $editor );
+		$user->remove_cap( 'manage_woocommerce' );
+		wp_set_current_user( $editor );
+		$this->assertTrue( current_user_can( 'edit_shop_orders' ) ); // phpcs:ignore WordPress.WP.Capabilities.Unknown
+		do_action( 'add_meta_boxes', $screen ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound
+		$this->assertArrayNotHasKey( OrderBox::ID, $wp_meta_boxes[ $screen ]['normal']['default'] ?? array() );
+
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'shop_manager' ) ) );
+		OrderBox::add();
+		$this->assertArrayHasKey( OrderBox::ID, $wp_meta_boxes[ $screen ]['normal']['default'] );
+	}
+
+	public function test_post_and_order_print_the_same(): void {
+		$id = $this->ids['A below cost'];
+		$this->status( $id, 'processing' );
+		OrderChecker::check( $id );
+		$this->assertSame( $this->render( wc_get_order( $id ) ), $this->render( get_post( $id ) ) );
+	}
+
+	public function test_query_budget_and_no_writes(): void {
+		global $wpdb;
+		$id = $this->ids['A below cost'];
+		$this->status( $id, 'processing' );
+		OrderChecker::check( $id );
+		$order         = wc_get_order( $id );
+		$wpdb->queries = array();
+		$this->render( $order );
+		$ours = 0;
+		foreach ( $wpdb->queries as $q ) {
+			$this->assertDoesNotMatchRegularExpression( '/^\s*(INSERT|UPDATE|DELETE|REPLACE)/i', $q[0] );
+			if ( false !== strpos( $q[2], 'Performant\\DropshippingGuard' ) ) {
+				++$ours;
+			}
+		}
+		$this->assertLessThanOrEqual( 6, $ours );
+	}
+
+	public function test_script_loads_on_the_order_screen_only(): void {
+		wp_dequeue_script( 'perfguard-admin' );
+		set_current_screen( OrderBox::screen_id() );
+		Screen::enqueue( 'post.php' );
+		$this->assertTrue( wp_script_is( 'perfguard-admin', 'enqueued' ) );
+		wp_dequeue_script( 'perfguard-admin' );
+		set_current_screen( 'edit-post' );
+		Screen::enqueue( 'edit.php' );
+		$this->assertFalse( wp_script_is( 'perfguard-admin', 'enqueued' ) );
+		set_current_screen( 'dashboard' );
+		Screen::enqueue( 'index.php' );
+		$this->assertFalse( wp_script_is( 'perfguard-admin', 'enqueued' ) );
+	}
+}
