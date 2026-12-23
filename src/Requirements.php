@@ -16,6 +16,7 @@ final class Requirements {
 
 	const MIN_PHP = '8.0';
 	const MIN_WP  = '6.8';
+	const MIN_WC  = '10.3';
 
 	/**
 	 * Whether the running versions meet the minimums. No translation calls, so it is safe while plugins load.
@@ -50,6 +51,24 @@ final class Requirements {
 	}
 
 	/**
+	 * Unmet WooCommerce requirement as messages; empty when met.
+	 *
+	 * @param string|null $wc_version Running WooCommerce version, null when WooCommerce is not loaded.
+	 * @return string[]
+	 */
+	public static function woocommerce_unmet( $wc_version ) {
+		if ( null === $wc_version ) {
+			/* translators: %s: required WooCommerce version. */
+			return array( sprintf( __( 'Performant Dropshipping Guard needs WooCommerce %s or newer, installed and active.', 'performant-dropshipping-guard' ), self::MIN_WC ) );
+		}
+		if ( version_compare( self::release( $wc_version ), self::MIN_WC, '<' ) ) {
+			/* translators: 1: required WooCommerce version, 2: running WooCommerce version. */
+			return array( sprintf( __( 'Performant Dropshipping Guard needs WooCommerce %1$s or newer; this site runs %2$s.', 'performant-dropshipping-guard' ), self::MIN_WC, $wc_version ) );
+		}
+		return array();
+	}
+
+	/**
 	 * Show the unmet requirements on the Plugins screen only.
 	 *
 	 * @return void
@@ -59,7 +78,11 @@ final class Requirements {
 		if ( ! $screen || 'plugins' !== $screen->id ) {
 			return;
 		}
-		foreach ( self::unmet( PHP_VERSION, get_bloginfo( 'version' ) ) as $message ) {
+		$messages = self::unmet( PHP_VERSION, get_bloginfo( 'version' ) );
+		if ( ! $messages ) {
+			$messages = self::woocommerce_unmet( defined( 'WC_VERSION' ) ? WC_VERSION : null );
+		}
+		foreach ( $messages as $message ) {
 			printf( '<div class="notice notice-error" data-perfguard-notice><p>%s</p></div>', esc_html( $message ) );
 		}
 	}

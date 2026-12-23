@@ -52,4 +52,18 @@ class RequirementsTest extends WP_UnitTestCase {
 		$this->assertSame( Requirements::MIN_PHP, $data['RequiresPHP'] );
 		$this->assertSame( Requirements::MIN_WP, $data['RequiresWP'] );
 	}
+
+	public function test_woocommerce_below_the_minimum_or_missing_is_reported() {
+		$this->assertSame( '10.3', Requirements::MIN_WC );
+		foreach ( array( null, '10.2.1' ) as $version ) {
+			$unmet = Requirements::woocommerce_unmet( $version );
+			$this->assertCount( 1, $unmet );
+			$this->assertStringContainsString( '10.3', $unmet[0] );
+		}
+	}
+
+	public function test_supported_woocommerce_has_no_unmet_requirement() {
+		$this->assertSame( array(), Requirements::woocommerce_unmet( '10.3.0' ) );
+		$this->assertSame( array(), Requirements::woocommerce_unmet( '10.4.0-beta.1' ) );
+	}
 }
