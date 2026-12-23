@@ -62,9 +62,17 @@ final class Screen {
 	 * @param string $hook_suffix The current admin screen's hook suffix.
 	 */
 	public static function enqueue( string $hook_suffix ): void {
-		if ( null === self::$hook || self::$hook !== $hook_suffix ) {
+		$ours = null !== self::$hook && self::$hook === $hook_suffix;
+		if ( ! $ours && ! OrderBox::is_order_screen() ) {
 			return;
 		}
+		self::enqueue_assets();
+	}
+
+	/**
+	 * Enqueue the script, its data and the style (shared by our screen and the order edit screen).
+	 */
+	public static function enqueue_assets(): void {
 		$url = plugins_url( 'assets/', PERFGUARD_FILE );
 		wp_enqueue_style( 'perfguard-admin', $url . 'admin.css', array(), PERFGUARD_VERSION );
 		wp_enqueue_script( 'perfguard-admin', $url . 'admin.js', array( 'wp-api-fetch' ), PERFGUARD_VERSION, true );

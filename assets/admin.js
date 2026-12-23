@@ -47,6 +47,21 @@
 		} );
 	} );
 
+	document.addEventListener( 'click', function ( ev ) {
+		var b = ev.target.closest && ev.target.closest( '[data-perfguard-order]' );
+		if ( ! b ) {
+			return;
+		}
+		var action = b.getAttribute( 'data-perfguard-order' );
+		var id = b.getAttribute( 'data-id' );
+		var path = '/orders/' + id + ( 'check' === action ? '/check' : '/review' );
+		b.disabled = true;
+		call( 'POST', path, 'check' === action ? null : { reviewed: 'review' === action } ).then( reload, function ( e ) {
+			b.disabled = false;
+			notice( b.closest( '.perfguard-box' ), message( e ), true );
+		} );
+	} );
+
 	var form = document.querySelector( '[data-perfguard-settings]' );
 	if ( form ) {
 		form.addEventListener( 'submit', function ( ev ) {
