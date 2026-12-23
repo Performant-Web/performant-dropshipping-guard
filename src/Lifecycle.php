@@ -96,6 +96,7 @@ final class Lifecycle {
 			return;
 		}
 		add_option( self::VERSION_OPTION, (string) self::SCHEMA, '', true );
+		Settings::add_defaults();
 	}
 
 	/**
