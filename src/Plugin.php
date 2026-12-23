@@ -39,6 +39,8 @@ final class Plugin {
 
 		Rest::register();
 
+		Admin\Screen::register();
+
 		/**
 		 * Fires once the plugin has booted.
 		 */
