@@ -45,6 +45,8 @@ final class Plugin {
 
 		Admin\OrderBox::register();
 
+		Cli::register();
+
 		/**
 		 * Fires once the plugin has booted.
 		 */

@@ -362,3 +362,41 @@ if ( ! function_exists( 'wc_get_orders' ) ) {
 		return (object) array( 'total' => 0 );
 	}
 }
+
+if ( ! class_exists( 'WP_CLI' ) ) {
+	/**
+	 * Stub of WP-CLI, for PHPStan only.
+	 */
+	class WP_CLI { // phpcs:ignore Generic.Files.OneObjectStructurePerFile,Universal.Files.SeparateFunctionsFromOO,PEAR.NamingConventions.ValidClassName.Invalid,Generic.Classes.OpeningBraceSameLine
+		/**
+		 * Register a command.
+		 *
+		 * @param string $name Name.
+		 * @param mixed  $cb   Callable.
+		 * @param array  $args Args.
+		 */
+		public static function add_command( $name, $cb, $args = array() ) {}
+
+		/**
+		 * Print an error.
+		 *
+		 * @param string $m    Message.
+		 * @param mixed  $exit Whether to exit.
+		 */
+		public static function error( $m, $exit = true ) {}
+
+		/**
+		 * Print a line.
+		 *
+		 * @param string $m Message.
+		 */
+		public static function log( $m ) {}
+
+		/**
+		 * Exit.
+		 *
+		 * @param int $code Code.
+		 */
+		public static function halt( $code ) {}
+	}
+}
