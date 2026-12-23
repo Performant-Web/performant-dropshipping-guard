@@ -7,6 +7,7 @@
 
 namespace Performant\DropshippingGuard;
 
+use Performant\DropshippingGuard\Core\Events;
 use Performant\DropshippingGuard\Jobs\CheckJob;
 
 /**
@@ -24,10 +25,18 @@ final class Status {
 	private static ?array $counts = null;
 
 	/**
+	 * Order counts cached for the request.
+	 *
+	 * @var array{below_cost: int, under_min: int}|null
+	 */
+	private static ?array $order_counts = null;
+
+	/**
 	 * Forget the cached counts.
 	 */
 	public static function reset(): void {
-		self::$counts = null;
+		self::$counts       = null;
+		self::$order_counts = null;
 	}
 
 	/**
@@ -62,6 +71,65 @@ final class Status {
 	}
 
 	/**
+	 * Flagged orders still waiting for review, one wc_get_orders() call per count.
+	 *
+	 * @return array{below_cost: int, under_min: int}
+	 */
+	public static function order_counts(): array {
+		if ( null !== self::$order_counts ) {
+			return self::$order_counts;
+		}
+		$counts = array(
+			'below_cost' => 0,
+			'under_min'  => 0,
+		);
+		// The posts datastore warns about meta_query; ours is deliberate.
+		$allow = static fn( $args ) => array_diff( (array) $args, array( 'meta_query' ) );
+		// The posts datastore ignores meta_query too, so pass it on to its WP_Query.
+		$pass = static function ( $wp_args, $vars ) {
+			if ( ! empty( $vars['meta_query'] ) ) {
+				$wp_args['meta_query'] = $vars['meta_query']; // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
+			}
+			return $wp_args;
+		};
+		add_filter( 'woocommerce_order_data_store_cpt_query_unsupported_args', $allow );
+		add_filter( 'woocommerce_order_data_store_cpt_get_orders_query', $pass, 10, 2 );
+		try {
+			foreach ( array_keys( $counts ) as $slug ) {
+				$result          = wc_get_orders(
+					array(
+						'type'       => 'shop_order',
+						'return'     => 'ids',
+						'limit'      => 1,
+						'paginate'   => true,
+						'meta_query' => array( // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
+							array(
+								'key'   => '_perfguard_status',
+								'value' => $slug,
+							),
+							array(
+								'key'     => '_perfguard_reviewed',
+								'compare' => 'NOT EXISTS',
+							),
+						),
+					)
+				);
+				$counts[ $slug ] = (int) $result->total;
+			}
+		} catch ( \Throwable $e ) {
+			$counts = array(
+				'below_cost' => 0,
+				'under_min'  => 0,
+			);
+			Events::failure( 'order_count_error', array( 'class' => ( new \ReflectionClass( $e ) )->getShortName() ) );
+		}
+		remove_filter( 'woocommerce_order_data_store_cpt_query_unsupported_args', $allow );
+		remove_filter( 'woocommerce_order_data_store_cpt_get_orders_query', $pass, 10 );
+		self::$order_counts = $counts;
+		return $counts;
+	}
+
+	/**
 	 * The header: the first matching line.
 	 *
 	 * @return array{colour: string, parts: list<array{text: string, url: ?string}>, button: ?string}
@@ -82,6 +150,12 @@ final class Status {
 			$text = _n( '%d product is priced below cost.', '%d products are priced below cost.', $c['below_cost'], 'performant-dropshipping-guard' );
 			return self::line( 'red', array( self::part( sprintf( $text, $c['below_cost'] ), self::view( 'below_cost' ) ) ) );
 		}
+		if ( self::order_counts_of( 'below_cost' ) > 0 ) {
+			$n = self::order_counts_of( 'below_cost' );
+			/* translators: %d: number of orders. */
+			$text = _n( '%d order was sold below cost and is waiting for your review.', '%d orders were sold below cost and are waiting for your review.', $n, 'performant-dropshipping-guard' );
+			return self::line( 'red', array( self::part( sprintf( $text, $n ), self::waiting_url() ) ) );
+		}
 		$skipped = (int) ( $state['skipped'] ?? 0 );
 		if ( $skipped > 0 ) {
 			/* translators: %d: number of products. */
@@ -98,6 +172,12 @@ final class Status {
 			/* translators: %d: number of products. */
 			$text    = _n( '%d product is under your minimum margin.', '%d products are under your minimum margin.', $c['under_min'], 'performant-dropshipping-guard' );
 			$parts[] = self::part( sprintf( $text, $c['under_min'] ), self::view( 'under_min' ) );
+		}
+		$under = self::order_counts_of( 'under_min' );
+		if ( $under > 0 ) {
+			/* translators: %d: number of orders. */
+			$text    = _n( '%d order is under your minimum margin.', '%d orders are under your minimum margin.', $under, 'performant-dropshipping-guard' );
+			$parts[] = self::part( sprintf( $text, $under ), self::waiting_url() );
 		}
 		if ( $parts ) {
 			return self::line( 'amber', $parts );
@@ -121,9 +201,10 @@ final class Status {
 	 */
 	public static function snapshot(): array {
 		return array(
-			'header'   => self::header(),
-			'counts'   => self::product_counts(),
-			'progress' => CheckJob::progress(),
+			'header'       => self::header(),
+			'counts'       => self::product_counts(),
+			'order_counts' => self::order_counts(),
+			'progress'     => CheckJob::progress(),
 		);
 	}
 
@@ -148,6 +229,22 @@ final class Status {
 			$text .= sprintf( __( ' Last full check %s.', 'performant-dropshipping-guard' ), wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), $last ) );
 		}
 		return $text;
+	}
+
+	/**
+	 * One order count.
+	 *
+	 * @param string $slug below_cost or under_min.
+	 */
+	private static function order_counts_of( string $slug ): int {
+		return self::order_counts()[ $slug ];
+	}
+
+	/**
+	 * The Orders tab's Waiting for review view.
+	 */
+	private static function waiting_url(): string {
+		return admin_url( 'admin.php?page=performant-dropshipping-guard&tab=orders&view=waiting' );
 	}
 
 	/**

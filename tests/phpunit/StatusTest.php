@@ -9,6 +9,8 @@ namespace Performant\DropshippingGuard\Tests;
 
 use Performant\DropshippingGuard\Jobs\CheckJob;
 use Performant\DropshippingGuard\Settings;
+use Automattic\WooCommerce\Internal\DataStores\Orders\CustomOrdersTableController;
+use Automattic\WooCommerce\Internal\DataStores\Orders\DataSynchronizer;
 use Performant\DropshippingGuard\Status;
 use WP_UnitTestCase;
 
@@ -25,6 +27,10 @@ class StatusTest extends WP_UnitTestCase {
 		$this->cogs( true );
 		delete_option( CheckJob::STATE );
 		delete_option( Settings::OPTION );
+		// Orders other tests left behind would skew the counts.
+		foreach ( wc_get_orders( array( 'limit' => -1 ) ) as $left ) {
+			$left->delete( true );
+		}
 		Status::reset();
 	}
 
@@ -141,5 +147,96 @@ class StatusTest extends WP_UnitTestCase {
 		$this->assertSame( 0, $counts['below_cost'] );
 		$this->assertSame( 2, $counts['ok'] );
 		$this->assertSame( 0, $counts['no_cost'] );
+	}
+
+	private function order( string $slug, bool $reviewed = false ): void {
+		$order = wc_create_order();
+		$order->update_meta_data( '_perfguard_status', $slug );
+		if ( $reviewed ) {
+			$order->update_meta_data( '_perfguard_reviewed', '1' );
+		}
+		$order->save();
+		$order->save_meta_data();
+		Status::reset();
+	}
+
+	private function assert_order_lines(): void {
+		$this->order( 'below_cost' );
+		$this->order( 'below_cost' );
+		$this->order( 'below_cost', true );
+		$this->order( 'ok' );
+		$h = Status::header();
+		$this->assertSame( 'red', $h['colour'] );
+		$this->assertSame( '2 orders were sold below cost and are waiting for your review.', $h['parts'][0]['text'] );
+		$this->assertStringContainsString( 'tab=orders&view=waiting', $h['parts'][0]['url'] );
+		$this->assertSame( 2, Status::snapshot()['order_counts']['below_cost'] );
+		$this->stored( 'below_cost' );
+		$this->assertStringContainsString( 'priced below cost', Status::header()['parts'][0]['text'] );
+	}
+
+	public function test_order_lines_with_posts_storage(): void {
+		$this->assert_order_lines();
+	}
+
+	public function test_order_lines_with_hpos(): void {
+		if ( ! class_exists( CustomOrdersTableController::class ) ) {
+			$this->markTestSkipped( 'HPOS is not available.' );
+		}
+		update_option( 'woocommerce_custom_orders_table_data_sync_enabled', 'yes' );
+		wc_get_container()->get( DataSynchronizer::class )->create_database_tables();
+		update_option( 'woocommerce_custom_orders_table_enabled', 'yes' );
+		try {
+			$this->assert_order_lines();
+		} finally {
+			update_option( 'woocommerce_custom_orders_table_enabled', 'no' );
+			update_option( 'woocommerce_custom_orders_table_data_sync_enabled', 'no' );
+		}
+	}
+
+	public function test_under_min_order_is_an_amber_part_after_products(): void {
+		$this->stored( 'sale_below_cost', 3 );
+		$this->order( 'under_min' );
+		$h = Status::header();
+		$this->assertSame( 'amber', $h['colour'] );
+		$this->assertCount( 2, $h['parts'] );
+		$this->assertSame( '1 order is under your minimum margin.', $h['parts'][1]['text'] );
+		$this->assertStringContainsString( 'view=waiting', $h['parts'][1]['url'] );
+	}
+
+	public function test_only_an_under_min_order_is_one_part(): void {
+		$this->order( 'under_min' );
+		$this->assertCount( 1, Status::header()['parts'] );
+	}
+
+	public function test_reviewed_and_ok_orders_count_zero_and_header_is_green(): void {
+		$this->stored( 'ok' );
+		$this->order( 'below_cost', true );
+		$this->order( 'under_min', true );
+		$this->order( 'ok' );
+		$this->assertSame(
+			array(
+				'below_cost' => 0,
+				'under_min'  => 0,
+			),
+			Status::order_counts()
+		);
+		$this->assertSame( 'green', Status::header()['colour'] );
+	}
+
+	public function test_header_runs_two_order_queries_or_none(): void {
+		$this->order( 'ok' );
+		$n     = 0;
+		$probe = static function ( $q ) use ( &$n ) {
+			++$n;
+			return $q;
+		};
+		add_filter( 'woocommerce_order_query_args', $probe );
+		Status::header();
+		$this->assertSame( 2, $n );
+		$n = 0;
+		$this->stored( 'below_cost' );
+		Status::header();
+		remove_filter( 'woocommerce_order_query_args', $probe );
+		$this->assertSame( 0, $n );
 	}
 }
