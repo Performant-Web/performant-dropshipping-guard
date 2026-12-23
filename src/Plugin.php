@@ -37,6 +37,8 @@ final class Plugin {
 
 		Listeners::register();
 
+		Rest::register();
+
 		/**
 		 * Fires once the plugin has booted.
 		 */
