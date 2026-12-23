@@ -35,6 +35,8 @@ final class Plugin {
 
 		Jobs\CheckJob::register();
 
+		Listeners::register();
+
 		/**
 		 * Fires once the plugin has booted.
 		 */
