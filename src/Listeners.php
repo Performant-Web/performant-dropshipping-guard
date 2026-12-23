@@ -8,6 +8,7 @@
 namespace Performant\DropshippingGuard;
 
 use Performant\DropshippingGuard\Core\Events;
+use Performant\DropshippingGuard\Jobs\CheckJob;
 use Performant\DropshippingGuard\Jobs\Pending;
 use Throwable;
 
@@ -40,9 +41,33 @@ final class Listeners {
 	private static bool $scheduled = false;
 
 	/**
+	 * Whether a full check is requested at shutdown.
+	 *
+	 * @var bool
+	 */
+	private static bool $trigger_scheduled = false;
+
+	/**
+	 * WooCommerce settings that change what a margin is (SPEC §8 F1 When it runs).
+	 */
+	private const SETTINGS = array(
+		'woocommerce_prices_include_tax',
+		'woocommerce_calc_taxes',
+		'woocommerce_price_num_decimals',
+		'woocommerce_default_country',
+		'woocommerce_currency',
+	);
+
+	/**
+	 * The option WooCommerce's FeaturesController stores the Cost of Goods Sold switch in.
+	 */
+	private const FEATURE_OPTION = 'woocommerce_feature_cost_of_goods_sold_enabled';
+
+	/**
 	 * Register the product hooks.
 	 */
 	public static function register(): void {
+		self::register_triggers();
 		foreach ( array( 'woocommerce_new_product', 'woocommerce_update_product', 'woocommerce_new_product_variation', 'woocommerce_update_product_variation' ) as $hook ) {
 			add_action( $hook, array( self::class, 'on_save' ) );
 		}
@@ -172,6 +197,75 @@ final class Listeners {
 		if ( ! self::$scheduled ) {
 			self::$scheduled = true;
 			add_action( 'shutdown', array( self::class, 'flush' ), 1 );
+		}
+	}
+
+	/**
+	 * Register the tax, setting and feature triggers. Each only sets a flag; flush_triggers() acts at shutdown.
+	 */
+	public static function register_triggers(): void {
+		foreach ( array( 'added', 'updated', 'deleted' ) as $event ) {
+			add_action( 'woocommerce_tax_rate_' . $event, array( self::class, 'on_trigger' ) );
+		}
+		foreach ( self::SETTINGS as $name ) {
+			add_action( 'update_option_' . $name, array( self::class, 'on_trigger' ) );
+			add_action( 'add_option_' . $name, array( self::class, 'on_trigger' ) );
+		}
+		add_action( 'update_option_' . self::FEATURE_OPTION, array( self::class, 'on_feature_updated' ), 10, 2 );
+		add_action( 'add_option_' . self::FEATURE_OPTION, array( self::class, 'on_feature_added' ), 10, 2 );
+	}
+
+	/**
+	 * A tax rate or a setting changed: ask for one full check at shutdown.
+	 */
+	public static function on_trigger(): void {
+		if ( self::$trigger_scheduled || ! get_option( 'perfguard_version' ) ) {
+			return;
+		}
+		self::$trigger_scheduled = true;
+		add_action( 'shutdown', array( self::class, 'flush_triggers' ), 1 );
+	}
+
+	/**
+	 * The feature option changed. Only "on" asks for a check; off cancels the running batch by itself.
+	 *
+	 * @param mixed $old_value Old value.
+	 * @param mixed $value     New value.
+	 */
+	public static function on_feature_updated( $old_value, $value ): void {
+		unset( $old_value );
+		if ( 'yes' === $value ) {
+			self::on_trigger();
+		}
+	}
+
+	/**
+	 * The feature option was created.
+	 *
+	 * @param string $option Option name.
+	 * @param mixed  $value  Value.
+	 */
+	public static function on_feature_added( $option, $value ): void {
+		unset( $option );
+		if ( 'yes' === $value ) {
+			self::on_trigger();
+		}
+	}
+
+	/**
+	 * Request the full check once. A Cost of Goods Sold off error is ignored. Never throws.
+	 */
+	public static function flush_triggers(): void {
+		if ( ! self::$trigger_scheduled ) {
+			return;
+		}
+		self::$trigger_scheduled = false;
+		try {
+			if ( get_option( 'perfguard_version' ) ) {
+				CheckJob::request_full();
+			}
+		} catch ( Throwable $e ) {
+			Events::failure( 'trigger_error', array( 'class' => ( new \ReflectionClass( $e ) )->getShortName() ) );
 		}
 	}
 }
