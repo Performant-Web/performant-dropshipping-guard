@@ -116,6 +116,7 @@ final class Cli {
 	 * @return array<string,mixed>
 	 */
 	public static function run_check( ?int $product_id ): array {
+		Lifecycle::maybe_setup();
 		if ( null !== $product_id ) {
 			return self::check_one( $product_id );
 		}
@@ -165,6 +166,7 @@ final class Cli {
 	 * @return array<string,mixed>
 	 */
 	public static function run_products( array $assoc ): array {
+		Lifecycle::maybe_setup();
 		$bad = self::bad_format( $assoc );
 		if ( $bad ) {
 			return self::result( 2, array( $bad ) );
@@ -202,6 +204,7 @@ final class Cli {
 	 * @return array<string,mixed>
 	 */
 	public static function run_check_order( string $id ): array {
+		Lifecycle::maybe_setup();
 		$order = ctype_digit( $id ) ? wc_get_order( (int) $id ) : false;
 		if ( ! $order instanceof \WC_Order || 'shop_order' !== $order->get_type() ) {
 			return self::result( 2, array( sprintf( 'No order with ID %s.', $id ) ) );
@@ -236,6 +239,7 @@ final class Cli {
 	 * @return array<string,mixed>
 	 */
 	public static function run_orders( array $assoc ): array {
+		Lifecycle::maybe_setup();
 		$bad = self::bad_format( $assoc );
 		if ( $bad ) {
 			return self::result( 2, array( $bad ) );

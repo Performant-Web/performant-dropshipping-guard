@@ -8,6 +8,7 @@
 namespace Performant\DropshippingGuard\Admin;
 
 use Performant\DropshippingGuard\Jobs\CheckJob;
+use Performant\DropshippingGuard\Lifecycle;
 use Performant\DropshippingGuard\Rest;
 use Performant\DropshippingGuard\Settings;
 use Performant\DropshippingGuard\Status;
@@ -52,6 +53,7 @@ final class Screen {
 		);
 		self::$hook = false === $hook ? null : $hook;
 		if ( null !== self::$hook ) {
+			add_action( 'load-' . self::$hook, array( Lifecycle::class, 'maybe_setup' ) );
 			add_action( 'load-' . self::$hook, array( ProductsTable::class, 'add_screen_option' ) );
 		}
 	}
