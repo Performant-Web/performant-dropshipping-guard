@@ -9,6 +9,7 @@ namespace Performant\DropshippingGuard\Tests;
 
 use Performant\DropshippingGuard\Lifecycle;
 use Performant\DropshippingGuard\Requirements;
+use Automattic\WooCommerce\Internal\DataStores\Orders\DataSynchronizer;
 use WP_UnitTestCase;
 
 /**
@@ -135,6 +136,182 @@ class LifecycleTest extends WP_UnitTestCase {
 		foreach ( array( 'custom_order_tables', 'cart_checkout_blocks' ) as $feature ) {
 			$this->assertContains( $basename, $controller->get_compatible_plugins_for_feature( $feature )['compatible'], $feature );
 		}
+	}
+
+	public function test_uninstall_deletes_our_hpos_meta_and_only_ours(): void {
+		$table = $this->hpos_table();
+		$this->insert_meta( $table, 1, self::META );
+		$this->insert_meta( $table, 2, array_merge( self::META, array( '_other_key' ) ) );
+		Lifecycle::uninstall();
+		$this->assertSame( array( '_other_key' => 1 ), $this->meta_counts( $table ) );
+	}
+
+	public function test_uninstall_deletes_hpos_meta_in_batches_of_10000(): void {
+		global $wpdb;
+		$table = $this->hpos_table();
+		$wpdb->query( "INSERT INTO {$table} (order_id, meta_key, meta_value) SELECT 1, '_perfguard_status', 'x' FROM (SELECT 1 FROM {$wpdb->options} LIMIT 1) a" ); // phpcs:ignore WordPress.DB
+		$rows = 1;
+		while ( $rows < 10001 ) {
+			$take = min( $rows, 10001 - $rows );
+			$wpdb->query( "INSERT INTO {$table} (order_id, meta_key, meta_value) SELECT order_id + {$rows}, meta_key, meta_value FROM {$table} LIMIT {$take}" ); // phpcs:ignore WordPress.DB
+			$rows += $take;
+		}
+		$this->assertSame( 10001, (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$table}" ) ); // phpcs:ignore WordPress.DB
+		$log = array();
+		$spy = static function ( $sql ) use ( &$log ) {
+			$log[] = $sql;
+			return $sql;
+		};
+		add_filter( 'query', $spy );
+		Lifecycle::uninstall();
+		remove_filter( 'query', $spy );
+		$deletes = array_filter(
+			$log,
+			static function ( $sql ) use ( $table ) {
+				return 0 === strpos( $sql, 'DELETE FROM `' . $table . '`' );
+			}
+		);
+		$this->assertCount( 2, $deletes );
+		$this->assertSame( array(), $this->meta_counts( $table ) );
+	}
+
+	public function test_uninstall_without_the_hpos_table_still_removes_the_rest(): void {
+		global $wpdb;
+		$table = $wpdb->prefix . 'wc_orders_meta';
+		$this->create_real_tables();
+		remove_filter( 'query', array( $this, '_drop_temporary_tables' ) );
+		$wpdb->query( "DROP TABLE IF EXISTS {$table}" ); // phpcs:ignore WordPress.DB
+		add_filter( 'query', array( $this, '_drop_temporary_tables' ) );
+		$id = self::factory()->post->create();
+		$this->seed( $id );
+		$wpdb->save_queries = true;
+		$wpdb->queries      = array();
+		Lifecycle::uninstall();
+		$wpdb->save_queries = false;
+		foreach ( (array) $wpdb->queries as $q ) {
+			$this->assertStringNotContainsString( 'DELETE FROM `' . $table . '`', $q[0] );
+		}
+		$this->assertSeeded( $id, false );
+		$this->create_real_tables();
+	}
+
+	public function test_uninstall_with_keep_data_keeps_hpos_meta(): void {
+		$table = $this->hpos_table();
+		$this->insert_meta( $table, 1, self::META );
+		update_option( 'perfguard_keep_data', '1' );
+		Lifecycle::uninstall();
+		$this->assertCount( count( self::META ), $this->meta_counts( $table ) );
+	}
+
+	public function test_uninstall_leaves_no_stale_order_meta_in_the_cache(): void {
+		$this->hpos_table();
+		update_option( 'woocommerce_custom_orders_table_data_sync_enabled', 'yes' );
+		update_option( 'woocommerce_custom_orders_table_enabled', 'yes' );
+		try {
+			$order = wc_create_order();
+			$order->update_meta_data( '_perfguard_status', 'below_cost' );
+			$order->save();
+			$id = $order->get_id();
+			$this->assertSame( 'below_cost', wc_get_order( $id )->get_meta( '_perfguard_status' ) ); // Now cached.
+			Lifecycle::uninstall();
+			$this->assertSame( '', wc_get_order( $id )->get_meta( '_perfguard_status' ) );
+		} finally {
+			\GuardOrders::teardown();
+			update_option( 'woocommerce_custom_orders_table_enabled', 'no' );
+			update_option( 'woocommerce_custom_orders_table_data_sync_enabled', 'no' );
+		}
+	}
+
+	/**
+	 * Create the HPOS tables as real tables: the test suite's temporary ones are invisible to SHOW TABLES.
+	 */
+	private function create_real_tables(): void {
+		global $wpdb;
+		remove_filter( 'query', array( $this, '_create_temporary_tables' ) );
+		remove_filter( 'query', array( $this, '_drop_temporary_tables' ) );
+		foreach ( array( 'wc_orders', 'wc_orders_meta', 'wc_order_addresses', 'wc_order_operational_data' ) as $name ) {
+			$wpdb->query( 'DROP TEMPORARY TABLE IF EXISTS ' . $wpdb->prefix . $name ); // phpcs:ignore WordPress.DB
+		}
+		wc_get_container()->get( DataSynchronizer::class )->create_database_tables();
+		add_filter( 'query', array( $this, '_create_temporary_tables' ) );
+		add_filter( 'query', array( $this, '_drop_temporary_tables' ) );
+	}
+
+	/**
+	 * Create the HPOS tables and return the meta table's name, emptied.
+	 */
+	private function hpos_table(): string {
+		global $wpdb;
+		if ( ! class_exists( DataSynchronizer::class ) ) {
+			$this->markTestSkipped( 'HPOS is not available.' );
+		}
+		$this->create_real_tables();
+		$wpdb->query( 'DELETE FROM ' . $wpdb->prefix . 'wc_orders_meta' ); // phpcs:ignore WordPress.DB
+		return $wpdb->prefix . 'wc_orders_meta';
+	}
+
+	/**
+	 * Insert one row per key.
+	 *
+	 * @param string   $table    Meta table.
+	 * @param int      $order_id Order ID.
+	 * @param string[] $keys     Meta keys.
+	 */
+	private function insert_meta( string $table, int $order_id, array $keys ): void {
+		global $wpdb;
+		foreach ( $keys as $key ) {
+			$wpdb->insert( // phpcs:ignore WordPress.DB
+				$table,
+				array(
+					'order_id'   => $order_id,
+					'meta_key'   => $key, // phpcs:ignore WordPress.DB.SlowDBQuery
+					'meta_value' => 'x', // phpcs:ignore WordPress.DB.SlowDBQuery
+				)
+			);
+		}
+	}
+
+	/**
+	 * Count our rows by key.
+	 *
+	 * @param string $table Meta table.
+	 * @return array<string,int> Row count by meta_key.
+	 */
+	private function meta_counts( string $table ): array {
+		global $wpdb;
+		$out = array();
+		foreach ( (array) $wpdb->get_results( "SELECT meta_key, COUNT(*) AS n FROM {$table} GROUP BY meta_key" ) as $row ) { // phpcs:ignore WordPress.DB
+			$out[ $row->meta_key ] = (int) $row->n;
+		}
+		return $out;
+	}
+
+	public function test_uninstall_walks_every_site_of_a_network(): void {
+		if ( ! is_multisite() ) {
+			$this->markTestSkipped( 'Multisite only.' );
+		}
+		$start = get_current_blog_id();
+		$sites = array( $start, self::factory()->blog->create(), self::factory()->blog->create() );
+		foreach ( $sites as $i => $site ) {
+			switch_to_blog( $site );
+			$post = self::factory()->post->create();
+			$this->seed( $post );
+			update_option( 'perfguard_keep_data', 1 === $i ? '1' : '' );
+			$posts[ $site ] = $post;
+			restore_current_blog();
+		}
+		Lifecycle::uninstall();
+		foreach ( $sites as $i => $site ) {
+			switch_to_blog( $site );
+			if ( 1 === $i ) {
+				$this->assertNotFalse( get_option( 'perfguard_settings' ) );
+				$this->assertSame( 'x', get_post_meta( $posts[ $site ], '_perfguard_status', true ) );
+			} else {
+				$this->assertSeeded( $posts[ $site ], false );
+			}
+			restore_current_blog();
+		}
+		$this->assertSame( $start, get_current_blog_id() );
 	}
 
 	private function seed( int $post_id ): void {
