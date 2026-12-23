@@ -12,7 +12,7 @@ use Performant\DropshippingGuard\Jobs\CheckJob;
 use Performant\DropshippingGuard\Jobs\DailyCheck;
 
 /**
- * The plugin's lifecycle (SPEC §9, §11, §13, §14). Single site; multisite is milestone 4.
+ * The plugin's lifecycle (SPEC §9, §11, §13, §14).
  */
 final class Lifecycle {
 
@@ -41,6 +41,14 @@ final class Lifecycle {
 		'_perfguard_checked',
 		'_perfguard_reviewed',
 	);
+
+	private const BATCH          = 10000;
+	private const SITES_PER_PAGE = 100;
+
+	/**
+	 * WooCommerce's order caches: the order data (with its meta) and the meta cache (OrdersTableDataStore).
+	 */
+	private const ORDER_CACHE_GROUPS = array( 'orders_data', 'orders' );
 
 	private const CRON_HOOKS = array( 'perfguard_job_check', 'perfguard_daily_check' );
 
@@ -146,9 +154,37 @@ final class Lifecycle {
 	}
 
 	/**
-	 * Remove what the plugin created (SPEC §14), keeping data when "Keep data" is on.
+	 * Remove what the plugin created (SPEC §14), keeping data when "Keep data" is on. On a network it walks
+	 * the sites 100 at a time; each site reads its own "Keep data".
 	 */
 	public static function uninstall(): void {
+		if ( ! is_multisite() ) {
+			self::uninstall_site();
+			return;
+		}
+		$offset = 0;
+		do {
+			$ids = get_sites(
+				array(
+					'fields' => 'ids',
+					'number' => self::SITES_PER_PAGE,
+					'offset' => $offset,
+				)
+			);
+			foreach ( $ids as $id ) {
+				switch_to_blog( (int) $id );
+				self::uninstall_site();
+				restore_current_blog();
+			}
+			$offset += self::SITES_PER_PAGE;
+			$full    = count( $ids ) === self::SITES_PER_PAGE;
+		} while ( $full );
+	}
+
+	/**
+	 * The uninstall work for the current site.
+	 */
+	private static function uninstall_site(): void {
 		$keep = (bool) get_option( self::KEEP_OPTION, false );
 
 		foreach ( self::CRON_HOOKS as $hook ) {
@@ -168,6 +204,32 @@ final class Lifecycle {
 		}
 		foreach ( self::META_KEYS as $key ) {
 			delete_post_meta_by_key( $key );
+		}
+		self::delete_hpos_meta();
+	}
+
+	/**
+	 * Delete our rows from the HPOS order meta table, when it exists (WooCommerce may be inactive), 10,000 at
+	 * a time (SPEC §14), then drop WooCommerce's cached order data, which the direct delete leaves stale.
+	 */
+	private static function delete_hpos_meta(): void {
+		global $wpdb;
+		$table = $wpdb->prefix . 'wc_orders_meta';
+		if ( ! $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $table ) ) ) ) { // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- a one-off lookup at uninstall.
+			return;
+		}
+		$marks = implode( ', ', array_fill( 0, count( self::META_KEYS ), '%s' ) );
+		$args  = array_merge( array( $table ), self::META_KEYS, array( self::BATCH ) );
+		do {
+			// %i quotes the computed table name; the keys and the limit are prepared.
+			$deleted = $wpdb->query( $wpdb->prepare( "DELETE FROM %i WHERE meta_key IN ({$marks}) LIMIT %d", $args ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- uninstall's direct delete (SPEC §14).
+		} while ( self::BATCH === $deleted );
+
+		// Never wp_cache_flush(): it would empty other plugins' caches (SPEC §15 question 5).
+		if ( wp_cache_supports( 'flush_group' ) ) {
+			foreach ( self::ORDER_CACHE_GROUPS as $group ) {
+				wp_cache_flush_group( $group );
+			}
 		}
 	}
 

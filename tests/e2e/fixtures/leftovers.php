@@ -4,7 +4,7 @@
  * `wp eval-file <this file>`, with the plugin inactive or uninstalled: it uses no plugin code.
  *
  * Prints a JSON list of what still carries our prefix, each as `<where>:<name>`: options and network
- * options, user and post meta keys, cron hooks on any site, Action Scheduler groups, tables, and an
+ * options, user, post and HPOS order meta keys, cron hooks on any site, Action Scheduler groups, tables, and an
  * uploads folder.
  *
  * @package Performant\DropshippingGuard
