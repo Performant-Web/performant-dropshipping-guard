@@ -9,6 +9,7 @@ namespace Performant\DropshippingGuard;
 
 use Performant\DropshippingGuard\Core\Jobs;
 use Performant\DropshippingGuard\Jobs\CheckJob;
+use Performant\DropshippingGuard\Jobs\DailyCheck;
 
 /**
  * The plugin's lifecycle (SPEC §9, §11, §13, §14). Single site; multisite is milestone 4.
@@ -92,7 +93,7 @@ final class Lifecycle {
 	}
 
 	/**
-	 * Activation: writes the schema version. No request, no schedule, no notice.
+	 * Activation: writes the schema version and schedules the daily check (SPEC §14). No request, no notice.
 	 */
 	public static function activate(): void {
 		if ( ! Requirements::are_met( PHP_VERSION, get_bloginfo( 'version' ) ) || ! self::requirements_met() ) {
@@ -100,6 +101,7 @@ final class Lifecycle {
 		}
 		add_option( self::VERSION_OPTION, (string) self::SCHEMA, '', true );
 		Settings::add_defaults();
+		DailyCheck::schedule();
 		// The job is registered on plugins_loaded, which has passed in the activation request.
 		CheckJob::register();
 		// A WP_Error (Cost of Goods Sold off) is fine: nothing starts (SPEC §14).
@@ -107,12 +109,13 @@ final class Lifecycle {
 	}
 
 	/**
-	 * Deactivation keeps every option and meta key (SPEC §14) and stops the check job and its schedule.
+	 * Deactivation keeps every option and meta key (SPEC §14) and stops the check job and its schedules.
 	 */
 	public static function deactivate(): void {
 		CheckJob::register();
 		CheckJob::cancel();
 		Jobs::unschedule_all();
+		DailyCheck::unschedule();
 	}
 
 	/**
