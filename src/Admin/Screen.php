@@ -37,6 +37,7 @@ final class Screen {
 		add_action( 'admin_menu', array( self::class, 'add_menu' ), 60 );
 		add_action( 'admin_enqueue_scripts', array( self::class, 'enqueue' ) );
 		add_filter( 'set_screen_option_' . ProductsTable::PER_PAGE_OPTION, array( ProductsTable::class, 'save_per_page' ), 10, 3 );
+		add_filter( 'set_screen_option_' . OrdersTable::PER_PAGE_OPTION, array( OrdersTable::class, 'save_per_page' ), 10, 3 );
 	}
 
 	/**
@@ -54,8 +55,29 @@ final class Screen {
 		self::$hook = false === $hook ? null : $hook;
 		if ( null !== self::$hook ) {
 			add_action( 'load-' . self::$hook, array( Lifecycle::class, 'maybe_setup' ) );
-			add_action( 'load-' . self::$hook, array( ProductsTable::class, 'add_screen_option' ) );
+			add_action( 'load-' . self::$hook, array( self::class, 'add_screen_option' ) );
 		}
+	}
+
+	/**
+	 * The screen option of the tab being opened.
+	 */
+	public static function add_screen_option(): void {
+		if ( 'orders' === self::tab() ) {
+			OrdersTable::add_screen_option();
+		} else {
+			ProductsTable::add_screen_option();
+		}
+	}
+
+	/**
+	 * The current tab; anything unknown is the Products tab.
+	 */
+	private static function tab(): string {
+		// A read-only tab choice.
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$tab = isset( $_GET['tab'] ) ? sanitize_key( wp_unslash( $_GET['tab'] ) ) : '';
+		return in_array( $tab, array( 'orders', 'settings' ), true ) ? $tab : 'products';
 	}
 
 	/**
@@ -92,9 +114,7 @@ final class Screen {
 		if ( ! current_user_can( Rest::capability() ) ) {
 			wp_die( esc_html__( 'Sorry, you are not allowed to access this page.', 'performant-dropshipping-guard' ), 403 );
 		}
-		// A read-only tab choice; anything unknown is the Products tab.
-		// phpcs:ignore WordPress.Security.NonceVerification.Recommended
-		$tab = isset( $_GET['tab'] ) && 'settings' === $_GET['tab'] ? 'settings' : 'products';
+		$tab = self::tab();
 
 		echo '<div class="wrap"><h1>Dropshipping Guard</h1>';
 		self::header();
@@ -103,6 +123,8 @@ final class Screen {
 		echo '<div class="perfguard-tab">';
 		if ( 'settings' === $tab ) {
 			self::settings_tab();
+		} elseif ( 'orders' === $tab ) {
+			OrdersTable::render_tab();
 		} else {
 			ProductsTable::render_tab();
 		}
@@ -158,6 +180,7 @@ final class Screen {
 	private static function tabs( string $current ): void {
 		$tabs = array(
 			'products' => __( 'Products', 'performant-dropshipping-guard' ),
+			'orders'   => __( 'Orders', 'performant-dropshipping-guard' ),
 			'settings' => __( 'Settings', 'performant-dropshipping-guard' ),
 		);
 		echo '<nav class="nav-tab-wrapper">';

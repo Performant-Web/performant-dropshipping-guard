@@ -198,10 +198,11 @@ if ( ! function_exists( 'wc_price' ) ) {
 	/**
 	 * Stub, for PHPStan only.
 	 *
-	 * @param float $price Price.
+	 * @param float               $price Price.
+	 * @param array<string,mixed> $args  Arguments.
 	 * @return string
 	 */
-	function wc_price( $price ) { // phpcs:ignore Universal.Files.SeparateFunctionsFromOO
+	function wc_price( $price, $args = array() ) { // phpcs:ignore Universal.Files.SeparateFunctionsFromOO
 		return (string) $price;
 	}
 }
@@ -289,6 +290,51 @@ if ( ! class_exists( 'WC_Order' ) ) {
 		/**
 		 * Stub.
 		 *
+		 * @return \WC_DateTime|null
+		 */
+		public function get_date_created() {
+			return null;
+		}
+
+		/**
+		 * Stub.
+		 *
+		 * @return string
+		 */
+		public function get_edit_order_url() {
+			return '';
+		}
+
+		/**
+		 * Stub.
+		 *
+		 * @return string
+		 */
+		public function get_order_number() {
+			return '';
+		}
+
+		/**
+		 * Stub.
+		 *
+		 * @return string
+		 */
+		public function get_status() {
+			return '';
+		}
+
+		/**
+		 * Stub.
+		 *
+		 * @return string
+		 */
+		public function get_formatted_order_total() {
+			return '';
+		}
+
+		/**
+		 * Stub.
+		 *
 		 * @return string
 		 */
 		public function get_currency() {
@@ -351,15 +397,48 @@ if ( ! function_exists( 'wc_get_order' ) ) {
 	}
 }
 
+if ( ! class_exists( 'WC_DateTime' ) ) {
+	/**
+	 * Stub of WooCommerce's date class, for PHPStan only.
+	 */
+	class WC_DateTime extends DateTime { // phpcs:ignore Generic.Files.OneObjectStructurePerFile,Universal.Files.SeparateFunctionsFromOO
+	}
+}
+
 if ( ! function_exists( 'wc_get_orders' ) ) {
 	/**
 	 * Stub, for PHPStan only.
 	 *
-	 * @param array<string,mixed> $args Query args.
-	 * @return object{total: int}
+	 * @param array<string,mixed> $args Query arguments.
+	 * @return mixed
 	 */
 	function wc_get_orders( $args ) { // phpcs:ignore Universal.Files.SeparateFunctionsFromOO
-		return (object) array( 'total' => 0 );
+		return array();
+	}
+}
+
+if ( ! function_exists( 'wc_format_datetime' ) ) {
+	/**
+	 * Stub, for PHPStan only.
+	 *
+	 * @param WC_DateTime $date   Date.
+	 * @param string      $format Format.
+	 * @return string
+	 */
+	function wc_format_datetime( $date, $format = '' ) { // phpcs:ignore Universal.Files.SeparateFunctionsFromOO
+		return '';
+	}
+}
+
+if ( ! function_exists( 'wc_get_order_status_name' ) ) {
+	/**
+	 * Stub, for PHPStan only.
+	 *
+	 * @param string $status Status.
+	 * @return string
+	 */
+	function wc_get_order_status_name( $status ) { // phpcs:ignore Universal.Files.SeparateFunctionsFromOO
+		return '';
 	}
 }
 
@@ -400,3 +479,4 @@ if ( ! class_exists( 'WP_CLI' ) ) {
 		public static function halt( $code ) {}
 	}
 }
+

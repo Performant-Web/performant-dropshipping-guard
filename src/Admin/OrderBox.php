@@ -257,8 +257,7 @@ final class OrderBox {
 	 * @param WC_Order $order  Order.
 	 */
 	private static function price( float $amount, WC_Order $order ): string {
-		// The PHPStan stub of wc_price() takes one argument.
-		return wp_kses_post( wc_price( $amount, array( 'currency' => $order->get_currency() ) ) ); // @phpstan-ignore arguments.count
+		return wp_kses_post( wc_price( $amount, array( 'currency' => $order->get_currency() ) ) );
 	}
 
 	/**
