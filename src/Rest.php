@@ -9,6 +9,7 @@ namespace Performant\DropshippingGuard;
 
 use Performant\DropshippingGuard\Core\Jobs;
 use Performant\DropshippingGuard\Jobs\CheckJob;
+use Performant\DropshippingGuard\Rules\OrderRules;
 use Performant\DropshippingGuard\Rules\ProductRules;
 use WP_Error;
 use WP_REST_Request;
@@ -80,6 +81,23 @@ final class Rest {
 			array(
 				'id' => array(
 					'validate_callback' => static fn( $v ) => is_numeric( $v ) && (int) $v > 0,
+				),
+			)
+		);
+		$order_id = array(
+			'id' => array(
+				'validate_callback' => static fn( $v ) => is_numeric( $v ) && (int) $v > 0,
+			),
+		);
+		$route( '/orders/(?P<id>\d+)/check', WP_REST_Server::CREATABLE, 'check_order', $order_id );
+		$route(
+			'/orders/(?P<id>\d+)/review',
+			WP_REST_Server::CREATABLE,
+			'review_order',
+			$order_id + array(
+				'reviewed' => array(
+					'type'     => 'boolean',
+					'required' => true,
 				),
 			)
 		);
@@ -158,6 +176,119 @@ final class Rest {
 			'suggested'  => $amt( $result['suggested'], $d ),
 		);
 		return new WP_REST_Response( $body );
+	}
+
+	/**
+	 * POST /orders/<id>/check.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public static function check_order( WP_REST_Request $request ) {
+		$order = self::load_order( $request );
+		if ( is_wp_error( $order ) ) {
+			return $order;
+		}
+		if ( ! Cogs::enabled() ) {
+			return self::cogs_off();
+		}
+		// The PHPStan stub of WC_Order lacks has_status().
+		if ( ! $order->has_status( Listeners::check_statuses() ) ) { // @phpstan-ignore method.notFound
+			return new WP_Error( 'perfguard_not_checkable', __( 'Orders are checked when they become Processing, On hold or Completed.', 'performant-dropshipping-guard' ), array( 'status' => 409 ) );
+		}
+		OrderChecker::check( $order );
+		return new WP_REST_Response( self::order_result( $order ) );
+	}
+
+	/**
+	 * POST /orders/<id>/review.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public static function review_order( WP_REST_Request $request ) {
+		$order = self::load_order( $request );
+		if ( is_wp_error( $order ) ) {
+			return $order;
+		}
+		$reviewed = filter_var( $request['reviewed'], FILTER_VALIDATE_BOOLEAN );
+		$has      = '' !== (string) $order->get_meta( '_perfguard_reviewed', true, 'edit' );
+		if ( $reviewed && ! OrderRules::is_flagged( self::stored_status( $order ) ) ) {
+			return new WP_Error( 'perfguard_not_flagged', __( 'Only an order sold below cost or under your minimum can be marked as reviewed.', 'performant-dropshipping-guard' ), array( 'status' => 409 ) );
+		}
+		$changed = false;
+		if ( $reviewed && ! $has ) {
+			// The first time is kept; nothing else is stored (no user, SPEC §6.6).
+			$order->update_meta_data( '_perfguard_reviewed', (string) time() );
+			$changed = true;
+		} elseif ( ! $reviewed && $has ) {
+			$order->delete_meta_data( '_perfguard_reviewed' );
+			$changed = true;
+		}
+		if ( $changed ) {
+			$order->save_meta_data();
+		}
+		return new WP_REST_Response( self::order_result( $order ) + array( 'changed' => $changed ) );
+	}
+
+	/**
+	 * What the order routes answer: the order's stored result.
+	 *
+	 * @param \WC_Order $order Order.
+	 * @return array<string, mixed>
+	 */
+	public static function order_result( \WC_Order $order ): array {
+		$get    = static function ( string $key ) use ( $order ) {
+			$v = $order->get_meta( $key, true, 'edit' );
+			return '' === $v ? null : (string) $v;
+		};
+		$status = self::stored_status( $order );
+		$pct    = $get( '_perfguard_margin_pct' );
+		$int    = static fn( ?string $v ) => null === $v ? null : (int) $v;
+		return array(
+			'id'         => $order->get_id(),
+			'status'     => $status,
+			'label'      => null === $status ? null : OrderRules::label( $status ),
+			'fix'        => null === $status ? '' : OrderRules::fix(
+				array(
+					'status'     => $status,
+					'margin_pct' => $pct,
+				),
+				Settings::min_margin(),
+				$order->get_currency(),
+				(string) get_option( 'woocommerce_currency' )
+			),
+			'revenue'    => $get( '_perfguard_revenue' ),
+			'cost'       => $get( '_perfguard_cost' ),
+			'margin'     => $get( '_perfguard_margin' ),
+			'margin_pct' => $pct,
+			'checked'    => $int( $get( '_perfguard_checked' ) ),
+			'reviewed'   => $int( $get( '_perfguard_reviewed' ) ),
+		);
+	}
+
+	/**
+	 * The order of the request, or the 404 (nothing else is read before this, SPEC §13).
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return \WC_Order|WP_Error
+	 */
+	private static function load_order( WP_REST_Request $request ) {
+		$order = wc_get_order( absint( $request['id'] ) );
+		if ( ! $order instanceof \WC_Order || 'shop_order' !== $order->get_type() ) {
+			return new WP_Error( 'perfguard_not_found', __( 'No order with this ID.', 'performant-dropshipping-guard' ), array( 'status' => 404 ) );
+		}
+		return $order;
+	}
+
+	/**
+	 * The stored status slug, or null when the order is unchecked.
+	 *
+	 * @param \WC_Order $order Order.
+	 */
+	private static function stored_status( \WC_Order $order ): ?string {
+		$v = (string) $order->get_meta( '_perfguard_status', true, 'edit' );
+		return '' === $v ? null : $v;
 	}
 
 	/**
