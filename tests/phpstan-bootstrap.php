@@ -66,6 +66,15 @@ if ( ! class_exists( 'WC_Product' ) ) {
 		 *
 		 * @return string
 		 */
+		public function get_name() {
+			return '';
+		}
+
+		/**
+		 * Stub.
+		 *
+		 * @return string
+		 */
 		public function get_status() {
 			return '';
 		}
