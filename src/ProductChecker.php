@@ -39,7 +39,7 @@ final class ProductChecker {
 			return null;
 		}
 
-		$result = ProductRules::evaluate( self::facts( $product ) );
+		$result = self::evaluate( $product );
 		$values = self::values( $result );
 		$old    = (string) $product->get_meta( self::STATUS, true, 'edit' );
 
@@ -59,6 +59,16 @@ final class ProductChecker {
 			'id'      => $product->get_id(),
 			'changed' => $dirty,
 		);
+	}
+
+	/**
+	 * Evaluate one item with the facts check() uses, and write nothing.
+	 *
+	 * @param WC_Product $item Simple product or variation.
+	 * @return array<string, mixed> ProductRules::evaluate()'s result.
+	 */
+	public static function evaluate( WC_Product $item ): array {
+		return ProductRules::evaluate( self::facts( $item ) );
 	}
 
 	/**

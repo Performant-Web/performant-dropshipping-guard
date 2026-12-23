@@ -35,6 +35,7 @@ final class Screen {
 		}
 		add_action( 'admin_menu', array( self::class, 'add_menu' ), 60 );
 		add_action( 'admin_enqueue_scripts', array( self::class, 'enqueue' ) );
+		add_filter( 'set_screen_option_' . ProductsTable::PER_PAGE_OPTION, array( ProductsTable::class, 'save_per_page' ), 10, 3 );
 	}
 
 	/**
@@ -50,6 +51,9 @@ final class Screen {
 			array( self::class, 'render' )
 		);
 		self::$hook = false === $hook ? null : $hook;
+		if ( null !== self::$hook ) {
+			add_action( 'load-' . self::$hook, array( ProductsTable::class, 'add_screen_option' ) );
+		}
 	}
 
 	/**
@@ -90,8 +94,7 @@ final class Screen {
 		if ( 'settings' === $tab ) {
 			self::settings_tab();
 		} else {
-			// #28 fills this container with the products list.
-			echo '<div id="perfguard-products"></div>';
+			ProductsTable::render_tab();
 		}
 		echo '</div>';
 		self::foot();
