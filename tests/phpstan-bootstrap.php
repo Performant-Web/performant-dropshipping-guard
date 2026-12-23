@@ -219,3 +219,125 @@ if ( ! function_exists( 'wc_prices_include_tax' ) ) {
 		return false;
 	}
 }
+
+if ( ! class_exists( 'WC_Order_Item_Product' ) ) {
+	/**
+	 * Stub of an order line, for PHPStan only.
+	 */
+	class WC_Order_Item_Product { // phpcs:ignore Generic.Files.OneObjectStructurePerFile,Universal.Files.SeparateFunctionsFromOO
+		/**
+		 * Stub.
+		 *
+		 * @return int
+		 */
+		public function get_id() {
+			return 0;
+		}
+
+		/**
+		 * Stub.
+		 *
+		 * @return string
+		 */
+		public function get_total() {
+			return '0';
+		}
+
+		/**
+		 * Stub.
+		 *
+		 * @return float
+		 */
+		public function get_cogs_value() {
+			return 0.0;
+		}
+	}
+}
+
+if ( ! class_exists( 'WC_Order' ) ) {
+	/**
+	 * Stub of the order class, for PHPStan only.
+	 */
+	class WC_Order { // phpcs:ignore Generic.Files.OneObjectStructurePerFile,Universal.Files.SeparateFunctionsFromOO
+		/**
+		 * Stub.
+		 *
+		 * @return int
+		 */
+		public function get_id() {
+			return 0;
+		}
+
+		/**
+		 * Stub.
+		 *
+		 * @return string
+		 */
+		public function get_type() {
+			return '';
+		}
+
+		/**
+		 * Stub.
+		 *
+		 * @return string
+		 */
+		public function get_currency() {
+			return '';
+		}
+
+		/**
+		 * Stub.
+		 *
+		 * @param string $type Item type.
+		 * @return array<int, object>
+		 */
+		public function get_items( $type = 'line_item' ) {
+			return array();
+		}
+
+		/**
+		 * Stub.
+		 *
+		 * @param string $key     Key.
+		 * @param bool   $single  Single.
+		 * @param string $context Context.
+		 * @return mixed
+		 */
+		public function get_meta( $key = '', $single = true, $context = 'view' ) {
+			return '';
+		}
+
+		/**
+		 * Stub.
+		 *
+		 * @param string $key   Key.
+		 * @param mixed  $value Value.
+		 */
+		public function update_meta_data( $key, $value ) {}
+
+		/**
+		 * Stub.
+		 *
+		 * @param string $key Key.
+		 */
+		public function delete_meta_data( $key ) {}
+
+		/**
+		 * Stub.
+		 */
+		public function save_meta_data() {}
+	}
+}
+
+if ( ! function_exists( 'wc_get_order' ) ) {
+	/**
+	 * Stub, for PHPStan only.
+	 *
+	 * @param int $id Order ID.
+	 * @return WC_Order|false
+	 */
+	function wc_get_order( $id ) { // phpcs:ignore Universal.Files.SeparateFunctionsFromOO
+		return false;
+	}
+}

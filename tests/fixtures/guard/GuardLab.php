@@ -10,7 +10,7 @@
 use Automattic\WooCommerce\Internal\Features\FeaturesController;
 
 /**
- * Builds and removes the lab. Orders join in milestone 2.
+ * Builds and removes the lab. Orders are in GuardOrders.
  */
 class GuardLab { // phpcs:ignore Generic.Files.OneObjectStructurePerFile,WordPress.Files.FileName
 
@@ -237,7 +237,7 @@ class GuardLab { // phpcs:ignore Generic.Files.OneObjectStructurePerFile,WordPre
 	}
 
 	/**
-	 * Every lab product's data without our own meta and the modified date, by ID (SPEC §6.1).
+	 * Every lab product's and order's data without our own meta and the modified date, by ID (SPEC §6.1).
 	 *
 	 * @return array<int,array<string,mixed>>
 	 */
@@ -258,7 +258,22 @@ class GuardLab { // phpcs:ignore Generic.Files.OneObjectStructurePerFile,WordPre
 					static fn( $m ) => 0 !== strpos( $m->key, '_perfguard_' )
 				)
 			);
-			$out[ $id ]        = $data;
+			$out[ $id ] = $data;
+		}
+		foreach ( GuardOrders::ids() as $id ) {
+			$order = wc_get_order( $id );
+			if ( ! $order ) {
+				continue;
+			}
+			$data = $order->get_data();
+			unset( $data['date_modified'] );
+			$data['meta_data'] = array_values(
+				array_filter(
+					$order->get_meta_data(),
+					static fn( $m ) => 0 !== strpos( $m->key, '_perfguard_' )
+				)
+			);
+			$out[ 'order-' . $id ] = $data;
 		}
 		return $out;
 	}
