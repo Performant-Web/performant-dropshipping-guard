@@ -17,3 +17,4 @@ Performant Dropshipping Guard is in development and not yet released.
 
 = 0.1.0 =
 * In development.
+* Our meta keys are removed from WooCommerce's REST responses and webhook payloads for products, variations and orders.

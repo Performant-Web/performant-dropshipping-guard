@@ -41,6 +41,8 @@ final class Plugin {
 
 		Rest::register();
 
+		RestMeta::register();
+
 		Admin\Screen::register();
 
 		Admin\OrderBox::register();
