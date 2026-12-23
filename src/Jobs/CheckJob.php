@@ -145,6 +145,10 @@ final class CheckJob {
 			)
 		);
 		if ( $cancelled ) {
+			// A cancel ends every request for this run, restart included, or the next pending run would start a full check.
+			if ( ! empty( $saved['restart'] ) ) {
+				self::write_state( array( 'restart' => false ) + $saved );
+			}
 			return;
 		}
 		if ( ! empty( $saved['restart'] ) ) {
