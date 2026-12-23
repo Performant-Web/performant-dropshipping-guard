@@ -11,6 +11,7 @@ use Automattic\WooCommerce\Internal\Features\FeaturesController;
 use Performant\DropshippingGuard\Core\Events;
 use Performant\DropshippingGuard\Core\Jobs;
 use Performant\DropshippingGuard\Jobs\CheckJob;
+use Performant\DropshippingGuard\Jobs\Pending;
 use Performant\DropshippingGuard\Lifecycle;
 use RuntimeException;
 use WC_Product_Simple;
@@ -30,9 +31,6 @@ class CheckJobTest extends WP_UnitTestCase {
 
 	public function set_up() {
 		parent::set_up();
-		if ( ! class_exists( 'GuardLab' ) ) {
-			$this->markTestSkipped( 'WooCommerce is not active.' );
-		}
 		$this->cogs( true );
 		Jobs::use_runner( 'wp-cron' );
 		CheckJob::register();
@@ -125,6 +123,24 @@ class CheckJobTest extends WP_UnitTestCase {
 			Jobs::run_next( 'check' );
 		}
 		$this->assertSame( 450, get_option( 'perfguard_state' )['checked'] );
+	}
+
+	public function test_cancel_clears_a_requested_restart(): void {
+		$this->make_products( 450 );
+		CheckJob::request_full();
+		Jobs::run_next( 'check' );
+		CheckJob::request_full();
+		CheckJob::cancel();
+		Jobs::run_next( 'check' );
+
+		$this->assertFalse( get_option( 'perfguard_state' )['restart'] );
+		Pending::add( array( $this->ids[0] ) );
+		CheckJob::start_pending();
+		while ( Jobs::running( 'check' ) ) {
+			Jobs::run_next( 'check' );
+		}
+		$this->assertFalse( Jobs::running( 'check' ) );
+		$this->assertFalse( get_option( 'perfguard_state' )['restart'] );
 	}
 
 	public function test_an_item_that_throws_is_skipped_and_logged(): void {

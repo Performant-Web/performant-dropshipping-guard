@@ -21,9 +21,6 @@ class PendingTest extends WP_UnitTestCase {
 
 	public function set_up() {
 		parent::set_up();
-		if ( ! class_exists( 'GuardLab' ) ) {
-			$this->markTestSkipped( 'WooCommerce is not active.' );
-		}
 		$this->cogs( true );
 		Jobs::use_runner( 'wp-cron' );
 		CheckJob::register();
