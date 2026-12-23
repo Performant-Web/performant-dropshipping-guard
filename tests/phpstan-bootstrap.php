@@ -350,3 +350,15 @@ if ( ! function_exists( 'wc_get_order' ) ) {
 		return false;
 	}
 }
+
+if ( ! function_exists( 'wc_get_orders' ) ) {
+	/**
+	 * Stub, for PHPStan only.
+	 *
+	 * @param array<string,mixed> $args Query args.
+	 * @return object{total: int}
+	 */
+	function wc_get_orders( $args ) { // phpcs:ignore Universal.Files.SeparateFunctionsFromOO
+		return (object) array( 'total' => 0 );
+	}
+}
