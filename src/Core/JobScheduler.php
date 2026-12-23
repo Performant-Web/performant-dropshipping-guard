@@ -88,7 +88,7 @@ final class JobScheduler {
 	 *
 	 * @return string 'action-scheduler' or 'wp-cron'.
 	 */
-	private static function runner(): string {
+	public static function runner(): string {
 		if ( null !== self::$runner ) {
 			return self::$runner;
 		}

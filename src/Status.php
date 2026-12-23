@@ -8,7 +8,9 @@
 namespace Performant\DropshippingGuard;
 
 use Performant\DropshippingGuard\Core\Events;
+use Performant\DropshippingGuard\Core\JobScheduler;
 use Performant\DropshippingGuard\Jobs\CheckJob;
+use Performant\DropshippingGuard\Jobs\DailyCheck;
 
 /**
  * Counts of stored statuses and the header's first matching line.
@@ -16,6 +18,8 @@ use Performant\DropshippingGuard\Jobs\CheckJob;
 final class Status {
 
 	private const SLUGS = array( 'not_for_sale', 'no_cost', 'below_cost', 'sale_below_cost', 'under_min', 'ok' );
+
+	private const ORDER_SLUGS = array( 'other_currency', 'no_cost', 'below_cost', 'under_min', 'ok' );
 
 	/**
 	 * Counts cached for the request.
@@ -71,18 +75,39 @@ final class Status {
 	}
 
 	/**
-	 * Flagged orders still waiting for review, one wc_get_orders() call per count.
+	 * Flagged orders still waiting for review.
 	 *
 	 * @return array{below_cost: int, under_min: int}
 	 */
 	public static function order_counts(): array {
-		if ( null !== self::$order_counts ) {
-			return self::$order_counts;
+		if ( null === self::$order_counts ) {
+			$counts             = self::count_orders( array( 'below_cost', 'under_min' ), true );
+			self::$order_counts = array(
+				'below_cost' => $counts['below_cost'],
+				'under_min'  => $counts['under_min'],
+			);
 		}
-		$counts = array(
-			'below_cost' => 0,
-			'under_min'  => 0,
-		);
+		return self::$order_counts;
+	}
+
+	/**
+	 * Checked orders by stored status, reviewed or not (Copy diagnostics).
+	 *
+	 * @return array<string,int>
+	 */
+	public static function order_status_counts(): array {
+		return self::count_orders( self::ORDER_SLUGS, false );
+	}
+
+	/**
+	 * One wc_get_orders() call per slug; a throw gives zeros and one log entry.
+	 *
+	 * @param array<int,string> $slugs      Stored order statuses.
+	 * @param bool              $unreviewed Only orders not yet reviewed.
+	 * @return array<string,int>
+	 */
+	private static function count_orders( array $slugs, bool $unreviewed ): array {
+		$counts = array_fill_keys( $slugs, 0 );
 		// The posts datastore warns about meta_query; ours is deliberate.
 		$allow = static fn( $args ) => array_diff( (array) $args, array( 'meta_query' ) );
 		// The posts datastore ignores meta_query too, so pass it on to its WP_Query.
@@ -95,37 +120,36 @@ final class Status {
 		add_filter( 'woocommerce_order_data_store_cpt_query_unsupported_args', $allow );
 		add_filter( 'woocommerce_order_data_store_cpt_get_orders_query', $pass, 10, 2 );
 		try {
-			foreach ( array_keys( $counts ) as $slug ) {
+			foreach ( $slugs as $slug ) {
+				$query = array(
+					array(
+						'key'   => '_perfguard_status',
+						'value' => $slug,
+					),
+				);
+				if ( $unreviewed ) {
+					$query[] = array(
+						'key'     => '_perfguard_reviewed',
+						'compare' => 'NOT EXISTS',
+					);
+				}
 				$result          = wc_get_orders(
 					array(
 						'type'       => 'shop_order',
 						'return'     => 'ids',
 						'limit'      => 1,
 						'paginate'   => true,
-						'meta_query' => array( // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
-							array(
-								'key'   => '_perfguard_status',
-								'value' => $slug,
-							),
-							array(
-								'key'     => '_perfguard_reviewed',
-								'compare' => 'NOT EXISTS',
-							),
-						),
+						'meta_query' => $query, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
 					)
 				);
 				$counts[ $slug ] = (int) $result->total;
 			}
 		} catch ( \Throwable $e ) {
-			$counts = array(
-				'below_cost' => 0,
-				'under_min'  => 0,
-			);
+			$counts = array_fill_keys( $slugs, 0 );
 			Events::failure( 'order_count_error', array( 'class' => ( new \ReflectionClass( $e ) )->getShortName() ) );
 		}
 		remove_filter( 'woocommerce_order_data_store_cpt_query_unsupported_args', $allow );
 		remove_filter( 'woocommerce_order_data_store_cpt_get_orders_query', $pass, 10 );
-		self::$order_counts = $counts;
 		return $counts;
 	}
 
@@ -206,6 +230,128 @@ final class Status {
 			'order_counts' => self::order_counts(),
 			'progress'     => CheckJob::progress(),
 		);
+	}
+
+	/**
+	 * Register the Site Health → Info section.
+	 */
+	public static function register(): void {
+		add_filter( 'debug_information', array( self::class, 'debug_information' ) );
+	}
+
+	/**
+	 * Our Site Health → Info section.
+	 *
+	 * @param mixed $info Sections so far.
+	 * @return array<mixed>
+	 */
+	public static function debug_information( $info ): array {
+		$info   = is_array( $info ) ? $info : array();
+		$fields = array();
+		foreach ( self::diagnostics() as $label => $value ) {
+			$fields[ sanitize_key( $label ) ] = array(
+				'label'   => $label,
+				'value'   => $value,
+				'private' => false,
+			);
+		}
+		$fields['recent_log'] = array(
+			'label'   => __( 'Recent log', 'performant-dropshipping-guard' ),
+			'value'   => implode( "\n", Events::lines( 20 ) ),
+			'private' => false,
+		);
+		$section              = array(
+			'label'  => 'Performant Dropshipping Guard',
+			'fields' => $fields,
+		);
+
+		$info['performant-dropshipping-guard'] = $section;
+		return $info;
+	}
+
+	/**
+	 * Label → value lines for support (CORE C8): no customer, no URL beyond scheme and host.
+	 *
+	 * @return array<string,string>
+	 */
+	public static function diagnostics(): array {
+		global $wpdb, $wp_version;
+		$state  = get_option( CheckJob::STATE, array() );
+		$state  = is_array( $state ) ? $state : array();
+		$job    = CheckJob::progress();
+		$next   = wp_next_scheduled( DailyCheck::HOOK );
+		$header = self::header();
+		$yes    = static fn( bool $v ): string => $v ? 'yes' : 'no';
+		$on     = static fn( bool $v ): string => $v ? 'on' : 'off';
+		$pairs  = static function ( array $counts ): string {
+			$out = array();
+			foreach ( $counts as $slug => $n ) {
+				$out[] = $slug . ': ' . $n;
+			}
+			return implode( ', ', $out );
+		};
+		$server = isset( $_SERVER['SERVER_SOFTWARE'] ) ? sanitize_text_field( wp_unslash( $_SERVER['SERVER_SOFTWARE'] ) ) : '';
+		$home   = wp_parse_url( home_url() );
+		$last   = (int) ( $state['last_full'] ?? 0 );
+		$theme  = wp_get_theme();
+		$error  = (string) ( $state['error'] ?? '' );
+		return array(
+			'Plugin'                  => 'Performant Dropshipping Guard ' . PERFGUARD_VERSION,
+			'WordPress'               => (string) $wp_version,
+			'PHP'                     => PHP_VERSION,
+			'Database'                => (string) $wpdb->db_server_info(),
+			'Web server'              => '' === $server ? 'unknown' : $server,
+			'Site'                    => ( $home['scheme'] ?? 'http' ) . '://' . ( $home['host'] ?? '' ),
+			'Multisite'               => $yes( is_multisite() ),
+			'WooCommerce'             => defined( 'WC_VERSION' ) ? (string) WC_VERSION : 'unknown',
+			'Cost of Goods Sold'      => $on( Cogs::enabled() ),
+			'Prices entered with tax' => $yes( wc_prices_include_tax() ),
+			'Decimals'                => (string) wc_get_price_decimals(),
+			'Minimum margin'          => Settings::get()['min_margin'] . '%',
+			'Daily check'             => $on( Settings::daily() ),
+			'Keep data'               => $on( Settings::keep_data() ),
+			'Products per status'     => $pairs( self::product_counts() ),
+			'Orders per status'       => $pairs( self::order_status_counts() ),
+			'Last full check'         => $last > 0 ? gmdate( 'Y-m-d H:i:s', $last ) . ' UTC' : 'never',
+			'Checked'                 => (string) (int) ( $state['checked'] ?? 0 ),
+			'Skipped'                 => (string) (int) ( $state['skipped'] ?? 0 ),
+			'Error'                   => '' === $error ? 'none' : $error,
+			'Job'                     => null === $job ? 'not running' : sprintf( 'running: %s %d of %d', $job['kind'], $job['done'], $job['total'] ),
+			'Job runner'              => 'action-scheduler' === JobScheduler::runner() ? 'Action Scheduler' : 'WP-Cron',
+			'Next daily check'        => $next ? gmdate( 'Y-m-d H:i:s', (int) $next ) . ' UTC' : 'not scheduled',
+			'Active plugins'          => self::plugin_list(),
+			'Theme'                   => $theme->get( 'Name' ) . ' ' . $theme->get( 'Version' ),
+			'Status header'           => $header['colour'] . ': ' . implode( ' ', array_column( $header['parts'], 'text' ) ),
+		);
+	}
+
+	/**
+	 * The diagnostics as plain text, then the last 20 log lines.
+	 */
+	public static function diagnostics_text(): string {
+		$lines = array();
+		foreach ( self::diagnostics() as $label => $value ) {
+			$lines[] = $label . ': ' . $value;
+		}
+		$lines[] = 'Log (last 20 lines):';
+		return implode( "\n", array_merge( $lines, Events::lines( 20 ) ) );
+	}
+
+	/**
+	 * Active plugins as "name version", comma-separated.
+	 */
+	private static function plugin_list(): string {
+		if ( ! function_exists( 'get_plugins' ) ) {
+			require_once ABSPATH . 'wp-admin/includes/plugin.php';
+		}
+		$all = get_plugins();
+		$out = array();
+		foreach ( (array) get_option( 'active_plugins', array() ) as $file ) {
+			if ( isset( $all[ $file ] ) ) {
+				$out[] = $all[ $file ]['Name'] . ' ' . $all[ $file ]['Version'];
+			}
+		}
+		return implode( ', ', $out );
 	}
 
 	/**
