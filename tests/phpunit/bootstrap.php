@@ -53,4 +53,5 @@ require_once ABSPATH . 'wp-admin/includes/plugin.php';
 // The guard lab (SPEC §12), once WooCommerce has loaded.
 if ( class_exists( 'WooCommerce' ) ) {
 	require_once __DIR__ . '/../fixtures/guard/GuardLab.php';
+	require_once __DIR__ . '/../fixtures/guard/GuardOrders.php';
 }

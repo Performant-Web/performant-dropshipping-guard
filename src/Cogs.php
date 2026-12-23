@@ -9,6 +9,7 @@ namespace Performant\DropshippingGuard;
 
 use Automattic\WooCommerce\Internal\Features\FeaturesController;
 use Throwable;
+use WC_Order_Item_Product;
 use WC_Product;
 
 /**
@@ -41,5 +42,15 @@ final class Cogs {
 			return 0.0;
 		}
 		return Money::round( $cost, wc_get_price_decimals() );
+	}
+
+	/**
+	 * The cost WooCommerce recorded on an order line, through the filter. Negative reads as 0.
+	 *
+	 * @param WC_Order_Item_Product $item Order line.
+	 */
+	public static function order_line_cost( WC_Order_Item_Product $item ): float {
+		$cost = (float) apply_filters( 'perfguard_order_line_cost', (float) $item->get_cogs_value(), $item );
+		return $cost < 0 ? 0.0 : $cost;
 	}
 }
