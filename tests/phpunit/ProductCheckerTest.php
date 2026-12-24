@@ -105,7 +105,8 @@ class ProductCheckerTest extends WP_UnitTestCase {
 		$p->set_regular_price( $price );
 		if ( '' !== $sale ) {
 			$p->set_sale_price( $sale );
-			$p->set_date_on_sale_from( wp_date( 'Y-m-d 00:00:00', time() + DAY_IN_SECONDS ) );
+			// A fixed far-future start keeps the sale scheduled whatever the run date is.
+			$p->set_date_on_sale_from( '2099-01-01 00:00:00' );
 		}
 		if ( '' !== $cost ) {
 			$p->set_cogs_value( (float) $cost );
@@ -155,13 +156,24 @@ class ProductCheckerTest extends WP_UnitTestCase {
 	}
 
 	public function test_writing_meta_leaves_date_modified_and_fires_no_update_hook(): void {
-		$id     = $this->ids['Below cost tee'];
-		$before = get_post_field( 'post_modified_gmt', $id );
-		$hooks  = did_action( 'woocommerce_update_product' );
-		sleep( 1 );
+		$id    = $this->ids['Below cost tee'];
+		$past  = '2020-01-01 00:00:00';
+		$hooks = did_action( 'woocommerce_update_product' );
+		// Pin both modified dates to a known past value, so a write that bumps them shows without waiting on the clock.
+		global $wpdb;
+		$wpdb->update( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Writing the dates directly; any API save would bump them.
+			$wpdb->posts,
+			array(
+				'post_modified'     => $past,
+				'post_modified_gmt' => $past,
+			),
+			array( 'ID' => $id )
+		);
+		clean_post_cache( $id );
 		ProductChecker::check( $id );
 		clean_post_cache( $id );
-		$this->assertSame( $before, get_post_field( 'post_modified_gmt', $id ) );
+		$this->assertSame( $past, get_post_field( 'post_modified', $id ) );
+		$this->assertSame( $past, get_post_field( 'post_modified_gmt', $id ) );
 		$this->assertSame( $hooks, did_action( 'woocommerce_update_product' ) );
 	}
 
