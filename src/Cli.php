@@ -213,7 +213,7 @@ final class Cli {
 			return self::result( 1, array( self::cogs_off_text() ) );
 		}
 		if ( ! $order->has_status( Listeners::check_statuses() ) ) { // @phpstan-ignore method.notFound
-			return self::result( 2, array( sprintf( 'Order %s is %s. Orders are checked when they become Processing, On hold or Completed.', $id, $order->get_status() ) ) ); // @phpstan-ignore method.notFound
+			return self::result( 2, array( sprintf( 'Order %s is %s. Orders are checked when they become Processing, On hold or Completed.', $id, $order->get_status() ) ) );
 		}
 		try {
 			OrderChecker::check( $order );
@@ -426,14 +426,14 @@ final class Cli {
 	 */
 	private static function order_row( \WC_Order $order ): array {
 		$get     = static fn( string $k ) => (string) $order->get_meta( '_perfguard_' . $k, true, 'edit' );
-		$created = $order->get_date_created(); // @phpstan-ignore method.notFound
+		$created = $order->get_date_created();
 		$fmt     = static fn( $ts ) => (string) wp_date( 'Y-m-d H:i', (int) $ts );
 		$rev     = $get( 'reviewed' );
 		return array(
 			'id'           => (string) $order->get_id(),
-			'number'       => (string) $order->get_order_number(), // @phpstan-ignore method.notFound
+			'number'       => (string) $order->get_order_number(),
 			'date'         => $created ? (string) $fmt( $created->getTimestamp() ) : '',
-			'order_status' => (string) $order->get_status(), // @phpstan-ignore method.notFound
+			'order_status' => (string) $order->get_status(),
 			'status'       => $get( 'status' ),
 			'revenue'      => $get( 'revenue' ),
 			'cost'         => $get( 'cost' ),
