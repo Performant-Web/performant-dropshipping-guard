@@ -179,13 +179,12 @@ class StatusTest extends WP_UnitTestCase {
 	}
 
 	public function test_order_lines_with_hpos(): void {
-		if ( ! class_exists( CustomOrdersTableController::class ) ) {
-			$this->markTestSkipped( 'HPOS is not available.' );
-		}
+		// Never skipped: HPOS is part of WooCommerce, so a missing class is a failure here.
 		update_option( 'woocommerce_custom_orders_table_data_sync_enabled', 'yes' );
 		wc_get_container()->get( DataSynchronizer::class )->create_database_tables();
 		update_option( 'woocommerce_custom_orders_table_enabled', 'yes' );
 		try {
+			$this->assertTrue( wc_get_container()->get( CustomOrdersTableController::class )->custom_orders_table_usage_is_enabled(), 'HPOS must be on for this test.' );
 			$this->assert_order_lines();
 		} finally {
 			update_option( 'woocommerce_custom_orders_table_enabled', 'no' );
