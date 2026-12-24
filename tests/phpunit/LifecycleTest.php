@@ -147,6 +147,49 @@ class LifecycleTest extends WP_UnitTestCase {
 		$this->assertNotEmpty( as_get_scheduled_actions( array( 'group' => 'other_plugin' ), 'ids' ), 'another plugin\'s action stays' );
 	}
 
+	public function test_uninstall_deletes_our_actions_of_every_status_and_our_group(): void {
+		$this->assert_uninstall_deletes_every_status( false );
+	}
+
+	public function test_uninstall_with_keep_data_still_deletes_our_actions_of_every_status(): void {
+		$this->assert_uninstall_deletes_every_status( true );
+	}
+
+	/**
+	 * One pending, one complete and one failed action in our group, one in another plugin's group: uninstall
+	 * leaves none of ours and not our group row, whether or not "Keep data" is ticked (SPEC §14).
+	 *
+	 * @param bool $keep_data Whether "Keep data" is ticked.
+	 */
+	private function assert_uninstall_deletes_every_status( bool $keep_data ): void {
+		global $wpdb;
+		if ( ! function_exists( 'as_schedule_single_action' ) || ! did_action( 'action_scheduler_init' ) ) {
+			$this->markTestSkipped( 'Action Scheduler is not initialised in this run.' );
+		}
+		$store   = \ActionScheduler::store();
+		$pending = as_schedule_single_action( time() + 3600, 'perfguard_job_check', array( 'pending' ), 'perfguard' );
+		$done    = as_schedule_single_action( time() + 3600, 'perfguard_job_check', array( 'complete' ), 'perfguard' );
+		$failed  = as_schedule_single_action( time() + 3600, 'perfguard_job_check', array( 'failed' ), 'perfguard' );
+		$other   = as_schedule_single_action( time() + 3600, 'other_plugin_hook', array(), 'other_plugin' );
+		$store->mark_complete( $done );
+		$store->mark_failure( $failed );
+		$this->assertSame( \ActionScheduler_Store::STATUS_COMPLETE, $store->get_status( $done ) );
+		$this->assertSame( \ActionScheduler_Store::STATUS_FAILED, $store->get_status( $failed ) );
+		if ( $keep_data ) {
+			update_option( 'perfguard_keep_data', '1' );
+		}
+
+		Lifecycle::uninstall();
+
+		$actions = $wpdb->prefix . 'actionscheduler_actions';
+		$groups  = $wpdb->prefix . 'actionscheduler_groups';
+		foreach ( array( $pending, $done, $failed ) as $id ) {
+			$this->assertNull( $wpdb->get_var( $wpdb->prepare( 'SELECT action_id FROM %i WHERE action_id = %d', $actions, $id ) ), "our action {$id} is gone" ); // phpcs:ignore WordPress.DB
+		}
+		$this->assertNull( $wpdb->get_var( $wpdb->prepare( 'SELECT slug FROM %i WHERE slug = %s', $groups, 'perfguard' ) ), 'our group is gone' ); // phpcs:ignore WordPress.DB
+		$this->assertSame( (string) $other, $wpdb->get_var( $wpdb->prepare( 'SELECT action_id FROM %i WHERE action_id = %d', $actions, $other ) ), 'another plugin\'s action stays' ); // phpcs:ignore WordPress.DB
+	}
+
 	public function test_uninstall_with_keep_data_keeps_settings_and_meta() {
 		$id = self::factory()->post->create();
 		$this->seed( $id );

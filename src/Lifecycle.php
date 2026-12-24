@@ -269,9 +269,10 @@ final class Lifecycle {
 	}
 
 	/**
-	 * Delete our Action Scheduler actions, of every status, and then our group, so nothing with our prefix
-	 * stays behind (QUALITY §3.1). Action Scheduler has no call to delete a group, so its one row goes with a
-	 * prepared delete on its slug, and only when no action of ours is left (bounded: 100 at a time, 100 times).
+	 * Delete our Action Scheduler actions, of every status (an empty `status` is no filter: the default, passed
+	 * so a change of default cannot leave completed or failed actions behind), and then our group, so nothing
+	 * with our prefix stays behind (QUALITY §3.1). Action Scheduler has no call to delete a group, so its one
+	 * row goes with a prepared delete on its slug, and only when no action of ours is left (bounded: 100 at a time, 100 times).
 	 * Without Action Scheduler loaded there is nothing to ask, and nothing is touched.
 	 */
 	private static function delete_scheduled_actions(): void {
@@ -282,6 +283,7 @@ final class Lifecycle {
 			$ids = as_get_scheduled_actions(
 				array(
 					'group'    => 'perfguard',
+					'status'   => '',
 					'per_page' => 100,
 				),
 				'ids'
