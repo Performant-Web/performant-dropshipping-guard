@@ -479,4 +479,3 @@ if ( ! class_exists( 'WP_CLI' ) ) {
 		public static function halt( $code ) {}
 	}
 }
-
