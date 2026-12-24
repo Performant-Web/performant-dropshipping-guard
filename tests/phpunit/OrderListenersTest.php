@@ -27,6 +27,11 @@ class OrderListenersTest extends WP_UnitTestCase {
 	 */
 	private array $ids = array();
 
+	/**
+	 * A Unix time string, 2020-01-01 00:00:00 UTC, as OrderChecker stores it.
+	 */
+	private const FIXED_CHECKED = '1577836800';
+
 	public function set_up() {
 		parent::set_up();
 		if ( ! class_exists( 'GuardLab' ) ) {
@@ -118,9 +123,13 @@ class OrderListenersTest extends WP_UnitTestCase {
 		);
 		$id = $this->ids['A below cost'];
 		$this->move( $id, 'processing' );
+		// A fixed old time, so no real clock is needed: a second check would stamp time() and change this value.
+		$order = wc_get_order( $id );
+		$order->update_meta_data( '_perfguard_checked', self::FIXED_CHECKED );
+		$order->save_meta_data();
 		$before = $this->perfguard_meta( $id );
 		$this->assertNotEmpty( $before );
-		sleep( 1 );
+		$this->assertSame( self::FIXED_CHECKED, $before['_perfguard_checked'] );
 		$this->move( $id, 'completed' );
 		$this->move( $id, 'processing' );
 		$this->assertSame( $before, $this->perfguard_meta( $id ) );
@@ -214,9 +223,8 @@ class OrderListenersTest extends WP_UnitTestCase {
 	}
 
 	public function test_budget_with_hpos(): void {
-		if ( ! class_exists( CustomOrdersTableController::class ) ) {
-			$this->markTestSkipped( 'HPOS is not available.' );
-		}
+		// WooCommerce 11 always ships this class; its absence is a failure, not a skip (SPEC §10).
+		$this->assertTrue( class_exists( CustomOrdersTableController::class ), 'HPOS controller missing' );
 		\GuardOrders::teardown();
 		update_option( 'woocommerce_custom_orders_table_data_sync_enabled', 'yes' );
 		wc_get_container()->get( DataSynchronizer::class )->create_database_tables();
