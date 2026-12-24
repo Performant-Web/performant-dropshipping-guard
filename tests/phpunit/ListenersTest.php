@@ -184,10 +184,75 @@ class ListenersTest extends WP_UnitTestCase {
 		$lines = Events::lines( 5 );
 		$this->assertCount( 1, $lines );
 		$this->assertStringContainsString( 'product_check_error', $lines[0] );
+		$this->assertStringContainsString( ' id=' . $id . ' class=runtimeexception', $lines[0] );
+	}
+
+	/**
+	 * A variable product with N published variations, and the parent's ID and the variation IDs.
+	 *
+	 * @param int    $count Number of variations.
+	 * @param string $sku   SKU stem, unique per test.
+	 * @return array{int, list<int>}
+	 */
+	private function variable_with( int $count, string $sku ): array {
+		$parent = new WC_Product_Variable();
+		$parent->set_name( $sku );
+		$parent->set_sku( \GuardLab::SKU_PREFIX . $sku );
+		$parent->set_cogs_value( 10.0 );
+		$pid = $parent->save();
+		$all = array();
+		for ( $i = 0; $i < $count; $i++ ) {
+			$v = new WC_Product_Variation();
+			$v->set_parent_id( $pid );
+			$v->set_sku( \GuardLab::SKU_PREFIX . $sku . $i );
+			$v->set_regular_price( '20.00' );
+			$v->set_status( 'publish' );
+			$all[] = $v->save();
+		}
+		return array( $pid, $all );
+	}
+
+	public function test_a_variable_parent_save_checks_one_variation_and_queues_the_rest(): void {
+		list( $pid, $all ) = $this->variable_with( 3, 'PSAVE' );
+		$this->reset();
+
+		$parent = wc_get_product( $pid );
+		$parent->set_name( 'Parent save, renamed' );
+		$parent->save();
+		Listeners::flush();
+
+		$this->assertSame( '', $this->status( $pid ) );
+		$checked = array_values( array_filter( $all, fn( $id ) => '' !== $this->status( $id ) ) );
+		$this->assertCount( 1, $checked );
+		$pending = (array) get_option( 'perfguard_pending', array() );
+		$expect  = array_values( array_diff( $all, $checked ) );
+		sort( $pending );
+		sort( $expect );
+		$this->assertSame( $expect, $pending );
+	}
+
+	public function test_a_variable_parent_leaving_publish_queues_its_variations_not_itself(): void {
+		list( $pid, $all ) = $this->variable_with( 3, 'PDRAFT' );
+		$this->reset();
+
+		wp_update_post(
+			array(
+				'ID'          => $pid,
+				'post_status' => 'draft',
+			)
+		);
+		Listeners::flush();
+
+		$this->assertSame( '', $this->status( $pid ) );
+		$checked = array_values( array_filter( $all, fn( $id ) => '' !== $this->status( $id ) ) );
+		$this->assertCount( 1, $checked );
+		$pending = (array) get_option( 'perfguard_pending', array() );
+		$seen    = array_merge( $checked, $pending );
+		sort( $seen );
+		$this->assertSame( $all, $seen );
 	}
 
 	public function test_one_simple_save_stays_within_the_query_budget(): void {
-		global $wpdb;
 		$id = $this->ids['Good hoodie'];
 		$p  = wc_get_product( $id );
 		$p->set_regular_price( '56.00' );
@@ -199,16 +264,15 @@ class ListenersTest extends WP_UnitTestCase {
 				return $r;
 			}
 		);
-		$wpdb->save_queries = true;
-		$wpdb->queries      = array();
+		// The save itself is WooCommerce's work. Only the flush runs ours, so only its queries are counted.
+		// Per-caller attribution (SPEC §10) is not visible here: the query filter and $wpdb->queries both stay silent.
 		$p->save();
+		$before = get_num_queries();
 		Listeners::flush();
-		$ours = array_filter(
-			(array) $wpdb->queries,
-			static fn( $q ) => false !== strpos( (string) $q[2], 'Performant\\DropshippingGuard' )
-		);
-		$this->assertLessThanOrEqual( 12, count( $ours ) );
-		$wpdb->save_queries = false;
+		$ours = get_num_queries() - $before;
+		// Zero queries would pass the budget below, so the count must be proven to see the check.
+		$this->assertGreaterThan( 0, $ours );
+		$this->assertLessThanOrEqual( 12, $ours );
 		$this->assertSame( 0, $http );
 	}
 }
