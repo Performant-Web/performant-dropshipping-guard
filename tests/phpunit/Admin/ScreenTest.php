@@ -5,7 +5,7 @@
  * @package Performant\DropshippingGuard
  */
 
-namespace Performant\DropshippingGuard\Tests;
+namespace Performant\DropshippingGuard\Tests\Admin;
 
 use Performant\DropshippingGuard\Admin\Screen;
 use Performant\DropshippingGuard\Jobs\CheckJob;
@@ -21,9 +21,6 @@ class ScreenTest extends WP_UnitTestCase {
 
 	public function set_up() {
 		parent::set_up();
-		if ( ! class_exists( 'GuardLab' ) ) {
-			$this->markTestSkipped( 'WooCommerce is not active.' );
-		}
 		\WC_Install::create_roles();
 		wp_roles()->for_site();
 		$this->cogs( true );
@@ -115,11 +112,13 @@ class ScreenTest extends WP_UnitTestCase {
 		remove_filter( 'query', $count );
 		$this->assertStringContainsString( 'Minimum margin (%)', $html );
 		$this->assertStringContainsString( 'Keep data when the plugin is deleted', $html );
+		// Zero would mean the counter saw nothing, so the budget could not fail.
+		$this->assertGreaterThan( 0, $queries );
 		$this->assertLessThanOrEqual( 10, $queries );
 	}
 
 	public function test_assets_stay_within_their_size_budgets(): void {
-		$dir = dirname( __DIR__, 2 ) . '/assets/';
+		$dir = dirname( __DIR__, 3 ) . '/assets/';
 		// phpcs:disable WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
 		$this->assertLessThanOrEqual( 4096, strlen( (string) gzencode( (string) file_get_contents( $dir . 'admin.js' ) ) ) );
 		$this->assertLessThanOrEqual( 2048, strlen( (string) gzencode( (string) file_get_contents( $dir . 'admin.css' ) ) ) );
