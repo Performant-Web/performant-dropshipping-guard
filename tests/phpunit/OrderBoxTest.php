@@ -124,6 +124,63 @@ class OrderBoxTest extends WP_UnitTestCase {
 		$this->assertArrayHasKey( OrderBox::ID, $wp_meta_boxes[ $screen ]['normal']['default'] );
 	}
 
+	/**
+	 * Runs $fn with order storage forced to HPOS or posts, creating the lab orders in that storage.
+	 *
+	 * The run's own storage mode is restored afterwards, so neither case depends on the environment.
+	 *
+	 * @param bool     $hpos     True for HPOS, false for posts storage.
+	 * @param callable $callback The checks to run in that storage.
+	 */
+	private function with_storage( bool $hpos, callable $callback ): void {
+		$was_enabled = get_option( 'woocommerce_custom_orders_table_enabled', 'no' );
+		\GuardOrders::teardown();
+		update_option( 'woocommerce_custom_orders_table_data_sync_enabled', 'yes' );
+		wc_get_container()->get( \Automattic\WooCommerce\Internal\DataStores\Orders\DataSynchronizer::class )->create_database_tables();
+		update_option( 'woocommerce_custom_orders_table_data_sync_enabled', 'no' );
+		update_option( 'woocommerce_custom_orders_table_enabled', $hpos ? 'yes' : 'no' );
+		try {
+			$this->ids = \GuardOrders::orders();
+			$callback();
+		} finally {
+			\GuardOrders::teardown();
+			update_option( 'woocommerce_custom_orders_table_enabled', $was_enabled );
+			$this->ids = array();
+		}
+	}
+
+	public function test_box_under_forced_hpos_storage(): void {
+		$this->with_storage(
+			true,
+			function () {
+				$this->assertSame( wc_get_page_screen_id( 'shop-order' ), OrderBox::screen_id() );
+				$id = $this->ids['A below cost'];
+				$this->status( $id, 'processing' );
+				OrderChecker::check( $id );
+				$html = $this->render( wc_get_order( $id ) );
+				foreach ( array( 'Below cost</span>', '55.00', '54.00', '1.00', '1.82%' ) as $needle ) {
+					$this->assertStringContainsString( $needle, $html, $needle );
+				}
+			}
+		);
+	}
+
+	public function test_box_under_forced_posts_storage(): void {
+		$this->with_storage(
+			false,
+			function () {
+				$this->assertSame( 'shop_order', OrderBox::screen_id() );
+				$id = $this->ids['A below cost'];
+				$this->status( $id, 'processing' );
+				OrderChecker::check( $id );
+				$html = $this->render( get_post( $id ) );
+				foreach ( array( 'Below cost</span>', '55.00', '54.00', '1.00', '1.82%' ) as $needle ) {
+					$this->assertStringContainsString( $needle, $html, $needle );
+				}
+			}
+		);
+	}
+
 	public function test_post_and_order_print_the_same(): void {
 		$id = $this->ids['A below cost'];
 		$this->status( $id, 'processing' );
