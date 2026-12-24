@@ -165,7 +165,14 @@ final class Listeners {
 				}
 			}
 		} catch ( Throwable $e ) {
-			Events::failure( 'product_check_error', array( 'id' => (int) ( $first ?? 0 ) ) );
+			// The class only, as Core\Jobs logs job_error: a message could carry customer data (SPEC §6.6).
+			Events::failure(
+				'product_check_error',
+				array(
+					'id'    => (int) ( $first ?? 0 ),
+					'class' => strtolower( ( new \ReflectionClass( $e ) )->getShortName() ),
+				)
+			);
 		} finally {
 			self::$flushing = false;
 		}
