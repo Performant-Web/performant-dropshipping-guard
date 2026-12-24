@@ -21,9 +21,6 @@ class StatusTest extends WP_UnitTestCase {
 
 	public function set_up() {
 		parent::set_up();
-		if ( ! class_exists( 'GuardLab' ) ) {
-			$this->markTestSkipped( 'WooCommerce is not active.' );
-		}
 		$this->cogs( true );
 		delete_option( CheckJob::STATE );
 		delete_option( Settings::OPTION );
@@ -110,6 +107,14 @@ class StatusTest extends WP_UnitTestCase {
 		$date = wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), $last );
 		$this->assertSame( 'green', $h['colour'] );
 		$this->assertSame( "2 products checked, all above cost and your 20% minimum. Last full check $date.", $h['parts'][0]['text'] );
+	}
+
+	public function test_green_line_shows_a_decimal_minimum(): void {
+		$this->stored( 'ok', 2 );
+		update_option( Settings::OPTION, array( 'min_margin' => '12.5' ), false );
+		$h = Status::header();
+		$this->assertSame( 'green', $h['colour'] );
+		$this->assertStringContainsString( 'your 12.5% minimum', $h['parts'][0]['text'] );
 	}
 
 	public function test_nothing_stored_is_grey(): void {
