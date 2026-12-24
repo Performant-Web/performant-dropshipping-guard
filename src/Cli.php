@@ -21,7 +21,6 @@ final class Cli {
 	private const PRODUCT_STATUSES = array( 'no_cost', 'below_cost', 'sale_below_cost', 'under_min', 'ok' );
 	private const ORDER_STATUSES   = array( 'other_currency', 'no_cost', 'below_cost', 'under_min', 'ok' );
 	private const FORMATS          = array( 'table', 'json', 'csv' );
-	private const PAGE             = 500;
 
 	/**
 	 * Register the commands, in WP-CLI only. --status and --format are checked by our code (exit 2), so they are not declared.
@@ -55,8 +54,7 @@ final class Cli {
 	 * @param array<string,mixed> $assoc Associative.
 	 */
 	public static function cmd_check( array $args, array $assoc ): void {
-		$id = isset( $assoc['product'] ) ? (int) $assoc['product'] : null;
-		self::finish( self::run_check( $id ), 'table' );
+		self::finish( self::run_check_args( $assoc ), 'table' );
 	}
 
 	/**
@@ -107,6 +105,21 @@ final class Cli {
 			\WP_CLI\Utils\format_items( $format, $r['items'], $r['fields'] ); // @phpstan-ignore function.notFound
 		}
 		\WP_CLI::halt( $r['code'] );
+	}
+
+	/**
+	 * The check command's arguments: --product needs a whole number of 1 or more, else exit 2.
+	 *
+	 * @param array<string,mixed> $assoc Associative args.
+	 * @return array<string,mixed>
+	 */
+	public static function run_check_args( array $assoc ): array {
+		if ( ! isset( $assoc['product'] ) ) {
+			return self::run_check( null );
+		}
+		$value = $assoc['product'];
+		$id    = is_string( $value ) && ctype_digit( $value ) ? (int) $value : 0;
+		return $id < 1 ? self::result( 2, array( 'Give a product ID: --product=<id>.' ) ) : self::run_check( $id );
 	}
 
 	/**
@@ -179,22 +192,11 @@ final class Cli {
 			}
 		}
 		$messages = Cogs::enabled() ? array() : array( 'Checks are paused while Cost of Goods Sold is off.' );
-		$fields   = array( 'id', 'parent_id', 'name', 'status', 'price', 'price_ex', 'cost', 'margin_pct' );
 		$rows     = array();
-		foreach ( self::product_ids( $statuses ) as $id ) {
-			$p      = wc_get_product( $id );
-			$rows[] = array(
-				'id'         => (string) $id,
-				'parent_id'  => $p ? (string) $p->get_parent_id() : '0',
-				'name'       => $p ? (string) $p->get_name() : '',
-				'status'     => (string) get_post_meta( $id, '_perfguard_status', true ),
-				'price'      => $p ? (string) $p->get_price( 'edit' ) : '',
-				'price_ex'   => (string) get_post_meta( $id, '_perfguard_price_ex', true ),
-				'cost'       => (string) get_post_meta( $id, '_perfguard_cost', true ),
-				'margin_pct' => (string) get_post_meta( $id, '_perfguard_margin_pct', true ),
-			);
+		foreach ( CliQueries::product_ids( $statuses ) as $id ) {
+			$rows[] = CliQueries::product_row( $id );
 		}
-		return self::result( 0, $messages, $rows, $fields );
+		return self::result( 0, $messages, $rows, CliQueries::PRODUCT_FIELDS );
 	}
 
 	/**
@@ -227,10 +229,8 @@ final class Cli {
 			);
 			return self::result( 1, array( 'The check failed. See the log in Copy diagnostics.' ) );
 		}
-		return self::result( 0, array(), array( self::order_row( wc_get_order( (int) $id ) ) ), self::ORDER_FIELDS );
+		return self::result( 0, array(), array( CliQueries::order_row( wc_get_order( (int) $id ) ) ), CliQueries::ORDER_FIELDS );
 	}
-
-	private const ORDER_FIELDS = array( 'id', 'number', 'date', 'order_status', 'status', 'revenue', 'cost', 'margin', 'margin_pct', 'reviewed' );
 
 	/**
 	 * List orders by stored status.
@@ -255,13 +255,13 @@ final class Cli {
 		}
 		$messages = Cogs::enabled() ? array() : array( 'Checks are paused while Cost of Goods Sold is off.' );
 		$rows     = array();
-		foreach ( self::order_ids( $status, $unreviewed ) as $order_id ) {
+		foreach ( CliQueries::order_ids( $status, $unreviewed ) as $order_id ) {
 			$order = wc_get_order( $order_id );
 			if ( $order instanceof \WC_Order ) {
-				$rows[] = self::order_row( $order );
+				$rows[] = CliQueries::order_row( $order );
 			}
 		}
-		return self::result( 0, $messages, $rows, self::ORDER_FIELDS );
+		return self::result( 0, $messages, $rows, CliQueries::ORDER_FIELDS );
 	}
 
 	/**
@@ -304,143 +304,6 @@ final class Cli {
 	private static function full_running(): bool {
 		$p = CheckJob::progress();
 		return null !== $p && 'full' === $p['kind'];
-	}
-
-	/**
-	 * Product and variation IDs with one of the statuses, in the views' order.
-	 *
-	 * @param string[] $statuses Status slugs.
-	 * @return list<int>
-	 */
-	private static function product_ids( array $statuses ): array {
-		$no_cost = array( 'no_cost' ) === $statuses;
-		$meta    = array(
-			'status' => array(
-				'key'     => '_perfguard_status',
-				'value'   => $statuses,
-				'compare' => 'IN',
-			),
-		);
-		if ( ! $no_cost ) {
-			$meta['sort'] = array(
-				'key'     => '_perfguard_sort',
-				'compare' => 'EXISTS',
-				'type'    => 'DECIMAL(10,2)',
-			);
-		}
-		$ids  = array();
-		$page = 1;
-		do {
-			$query = new \WP_Query(
-				array(
-					'post_type'           => array( 'product', 'product_variation' ),
-					'post_status'         => 'publish',
-					'posts_per_page'      => self::PAGE,
-					'paged'               => $page++,
-					'fields'              => 'ids',
-					'no_found_rows'       => true,
-					'ignore_sticky_posts' => true,
-					'meta_query'          => $meta, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- paged; the key is what we store.
-					'orderby'             => $no_cost ? array(
-						'title' => 'ASC',
-						'ID'    => 'ASC',
-					) : array(
-						'sort' => 'ASC',
-						'ID'   => 'ASC',
-					),
-				)
-			);
-			$got   = array_map( static fn( $p ) => (int) ( $p instanceof \WP_Post ? $p->ID : $p ), array_values( (array) $query->posts ) );
-			$ids   = array_merge( $ids, $got );
-			$short = count( $got ) < self::PAGE;
-		} while ( ! $short );
-		return $ids;
-	}
-
-	/**
-	 * Order IDs, newest first, 100 per page.
-	 *
-	 * @param ?string[] $statuses   Statuses, or null for any stored one.
-	 * @param bool      $unreviewed Only orders without a review.
-	 * @return list<int>
-	 */
-	private static function order_ids( ?array $statuses, bool $unreviewed ): array {
-		$meta = array(
-			array(
-				'key'     => '_perfguard_status',
-				'value'   => $statuses ?? '',
-				'compare' => null === $statuses ? 'EXISTS' : 'IN',
-			),
-		);
-		if ( null === $statuses ) {
-			unset( $meta[0]['value'] );
-		}
-		if ( $unreviewed ) {
-			$meta[] = array(
-				'key'     => '_perfguard_reviewed',
-				'compare' => 'NOT EXISTS',
-			);
-		}
-		// The posts datastore warns about and ignores meta_query; ours is deliberate (as in Status::order_counts()).
-		$allow = static fn( $args ) => array_diff( (array) $args, array( 'meta_query' ) );
-		$pass  = static function ( $wp_args, $vars ) {
-			if ( ! empty( $vars['meta_query'] ) ) {
-				$wp_args['meta_query'] = $vars['meta_query']; // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
-			}
-			return $wp_args;
-		};
-		add_filter( 'woocommerce_order_data_store_cpt_query_unsupported_args', $allow );
-		add_filter( 'woocommerce_order_data_store_cpt_get_orders_query', $pass, 10, 2 );
-		$ids  = array();
-		$page = 1;
-		try {
-			do {
-				// phpcs:ignore Generic.Commenting.DocComment.MissingShort
-				/** @var object{orders: array<int,int>, max_num_pages: int} $res */
-				$res = wc_get_orders(
-					array(
-						'type'       => 'shop_order',
-						'return'     => 'ids',
-						'orderby'    => 'date',
-						'order'      => 'DESC',
-						'limit'      => 100,
-						'paged'      => $page,
-						'paginate'   => true,
-						'meta_query' => $meta, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- paged.
-					)
-				);
-				$ids = array_merge( $ids, array_map( 'intval', array_values( (array) $res->orders ) ) );
-			} while ( $page++ < (int) $res->max_num_pages );
-		} finally {
-			remove_filter( 'woocommerce_order_data_store_cpt_query_unsupported_args', $allow );
-			remove_filter( 'woocommerce_order_data_store_cpt_get_orders_query', $pass, 10 );
-		}
-		return $ids;
-	}
-
-	/**
-	 * One order's row: stored strings only, nothing about the customer.
-	 *
-	 * @param \WC_Order $order Order.
-	 * @return array<string,string>
-	 */
-	private static function order_row( \WC_Order $order ): array {
-		$get     = static fn( string $k ) => (string) $order->get_meta( '_perfguard_' . $k, true, 'edit' );
-		$created = $order->get_date_created();
-		$fmt     = static fn( $ts ) => (string) wp_date( 'Y-m-d H:i', (int) $ts );
-		$rev     = $get( 'reviewed' );
-		return array(
-			'id'           => (string) $order->get_id(),
-			'number'       => (string) $order->get_order_number(),
-			'date'         => $created ? (string) $fmt( $created->getTimestamp() ) : '',
-			'order_status' => (string) $order->get_status(),
-			'status'       => $get( 'status' ),
-			'revenue'      => $get( 'revenue' ),
-			'cost'         => $get( 'cost' ),
-			'margin'       => $get( 'margin' ),
-			'margin_pct'   => $get( 'margin_pct' ),
-			'reviewed'     => '' === $rev ? '' : $fmt( (int) $rev ),
-		);
 	}
 
 	/**

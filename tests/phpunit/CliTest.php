@@ -108,6 +108,60 @@ class CliTest extends WP_UnitTestCase {
 		$this->assertSame( 2, Cli::run_orders( array( 'format' => 'xml' ) )['code'] );
 	}
 
+	public function test_check_order_with_cogs_off_exits_1(): void {
+		$id = $this->processing( 'A below cost' );
+		$this->cogs( false );
+		$this->assertSame( 1, Cli::run_check_order( (string) $id )['code'] );
+	}
+
+	public function test_check_product_without_a_value_exits_2(): void {
+		foreach ( array( true, '', '0', 'abc' ) as $value ) {
+			$this->assertSame( 2, Cli::run_check_args( array( 'product' => $value ) )['code'], wp_json_encode( $value ) );
+		}
+	}
+
+	public function test_orders_same_date_newest_id_first(): void {
+		$ids  = array_values( $this->orders );
+		$when = new \WC_DateTime( '2026-01-01 10:00:00' );
+		foreach ( $ids as $id ) {
+			$order = wc_get_order( $id );
+			$order->set_date_created( $when );
+			$order->save();
+			\Performant\DropshippingGuard\OrderChecker::check( wc_get_order( $this->processing( array_search( $id, $this->orders, true ) ) ) );
+		}
+		$got = array_map( 'intval', array_column( Cli::run_orders( array() )['items'], 'id' ) );
+		$exp = $ids;
+		rsort( $exp );
+		$this->assertSame( $exp, $got );
+	}
+
+	public function test_orders_unreviewed_with_hpos(): void {
+		if ( ! class_exists( \Automattic\WooCommerce\Internal\DataStores\Orders\CustomOrdersTableController::class ) ) {
+			$this->markTestSkipped( 'HPOS is not available.' );
+		}
+		// Orders made on the posts storage are out of sync, so start clean and make them with HPOS on.
+		foreach ( wc_get_orders( array( 'limit' => -1 ) ) as $left ) {
+			$left->delete( true );
+		}
+		update_option( 'woocommerce_custom_orders_table_data_sync_enabled', 'yes' );
+		wc_get_container()->get( \Automattic\WooCommerce\Internal\DataStores\Orders\DataSynchronizer::class )->create_database_tables();
+		update_option( 'woocommerce_custom_orders_table_enabled', 'yes' );
+		try {
+			$this->orders = \GuardOrders::orders();
+			foreach ( array( 'A below cost', 'B under min' ) as $name ) {
+				\Performant\DropshippingGuard\OrderChecker::check( wc_get_order( $this->processing( $name ) ) );
+			}
+			$order = wc_get_order( $this->orders['A below cost'] );
+			$order->update_meta_data( '_perfguard_reviewed', (string) time() );
+			$order->save_meta_data();
+			$ids = array_map( 'intval', array_column( Cli::run_orders( array( 'unreviewed' => true ) )['items'], 'id' ) );
+			$this->assertSame( array( $this->orders['B under min'] ), $ids );
+		} finally {
+			update_option( 'woocommerce_custom_orders_table_enabled', 'no' );
+			update_option( 'woocommerce_custom_orders_table_data_sync_enabled', 'no' );
+		}
+	}
+
 	public function test_full_check_checks_every_product(): void {
 		$r = Cli::run_check( null );
 		$this->assertSame( 0, $r['code'] );
@@ -190,6 +244,7 @@ class CliTest extends WP_UnitTestCase {
 		$this->assertSame( 1, $r['code'] );
 		$entries = array_filter( Events::recent(), static fn( $e ) => 'order_check_error' === ( $e['code'] ?? '' ) );
 		$this->assertCount( 1, $entries );
+		$this->assertSame( $id, (int) ( array_values( $entries )[0]['context']['id'] ?? 0 ) );
 	}
 
 	public function test_orders_unreviewed_and_fields(): void {
