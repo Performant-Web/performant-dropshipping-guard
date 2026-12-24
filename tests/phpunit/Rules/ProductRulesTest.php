@@ -16,13 +16,6 @@ use WP_UnitTestCase;
  */
 class ProductRulesTest extends WP_UnitTestCase {
 
-	public function set_up() {
-		parent::set_up();
-		if ( ! class_exists( 'WC_Tax' ) ) {
-			$this->markTestSkipped( 'WooCommerce is not active.' );
-		}
-	}
-
 	/**
 	 * Facts for the 13% store, with overrides.
 	 *

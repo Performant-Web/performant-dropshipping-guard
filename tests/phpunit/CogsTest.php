@@ -20,7 +20,7 @@ class CogsTest extends WP_UnitTestCase {
 
 	public function set_up() {
 		parent::set_up();
-		if ( ! function_exists( 'wc_get_container' ) || ! method_exists( 'WC_Product', 'get_cogs_total_value' ) ) {
+		if ( ! method_exists( 'WC_Product', 'get_cogs_total_value' ) ) {
 			$this->markTestSkipped( 'WooCommerce with Cost of Goods Sold is not active.' );
 		}
 	}

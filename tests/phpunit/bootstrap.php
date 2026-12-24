@@ -20,7 +20,7 @@ define( 'WP_TESTS_PHPUNIT_POLYFILLS_PATH', dirname( __DIR__, 2 ) . '/vendor/yoas
 
 require_once $perfguard_tests_dir . '/includes/functions.php';
 
-// WooCommerce, when the site has it (bin/dev up with WOOCOMMERCE=on); its tests skip without it.
+// WooCommerce (bin/dev up with WOOCOMMERCE=on). Without it the run exits below, after the WordPress suite has loaded.
 $perfguard_woocommerce = dirname( __DIR__, 3 ) . '/woocommerce/woocommerce.php';
 
 tests_add_filter(
@@ -50,8 +50,12 @@ require $perfguard_tests_dir . '/includes/bootstrap.php';
 // get_plugin_data() for the header tests.
 require_once ABSPATH . 'wp-admin/includes/plugin.php';
 
-// The guard lab (SPEC §12), once WooCommerce has loaded.
-if ( class_exists( 'WooCommerce' ) ) {
-	require_once __DIR__ . '/../fixtures/guard/GuardLab.php';
-	require_once __DIR__ . '/../fixtures/guard/GuardOrders.php';
+// Every class under test needs WooCommerce (SPEC §11). Fail the run here rather than skip each test: a skip is green in CI.
+if ( ! class_exists( 'WooCommerce' ) ) {
+	fwrite( STDERR, "WooCommerce is not loaded, and the PHPUnit suite needs it (SPEC §11). Start the dev site with WOOCOMMERCE=on (bin/dev up).\n" ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite, WordPress.Security.EscapeOutput.OutputNotEscaped
+	exit( 1 );
 }
+
+// The guard lab (SPEC §12).
+require_once __DIR__ . '/../fixtures/guard/GuardLab.php';
+require_once __DIR__ . '/../fixtures/guard/GuardOrders.php';
