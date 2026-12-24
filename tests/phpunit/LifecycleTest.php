@@ -131,6 +131,22 @@ class LifecycleTest extends WP_UnitTestCase {
 		$this->assertFalse( wp_next_scheduled( 'perfguard_daily_check' ) );
 	}
 
+	public function test_uninstall_deletes_our_scheduled_actions_and_our_group(): void {
+		global $wpdb;
+		if ( ! function_exists( 'as_enqueue_async_action' ) || ! did_action( 'action_scheduler_init' ) ) {
+			$this->markTestSkipped( 'Action Scheduler is not initialised in this run.' );
+		}
+		as_enqueue_async_action( 'perfguard_job_check', array(), 'perfguard' );
+		as_enqueue_async_action( 'other_plugin_hook', array(), 'other_plugin' );
+		$groups = $wpdb->prefix . 'actionscheduler_groups';
+		$this->assertSame( 'perfguard', $wpdb->get_var( "SELECT slug FROM {$groups} WHERE slug = 'perfguard'" ) ); // phpcs:ignore WordPress.DB
+
+		Lifecycle::uninstall();
+
+		$this->assertNull( $wpdb->get_var( "SELECT slug FROM {$groups} WHERE slug = 'perfguard'" ), 'our group is gone' ); // phpcs:ignore WordPress.DB
+		$this->assertNotEmpty( as_get_scheduled_actions( array( 'group' => 'other_plugin' ), 'ids' ), 'another plugin\'s action stays' );
+	}
+
 	public function test_uninstall_with_keep_data_keeps_settings_and_meta() {
 		$id = self::factory()->post->create();
 		$this->seed( $id );
