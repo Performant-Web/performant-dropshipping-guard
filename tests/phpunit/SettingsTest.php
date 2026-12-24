@@ -144,6 +144,52 @@ class SettingsTest extends WP_UnitTestCase {
 		$this->assertFalse( Settings::daily() );
 	}
 
+	/**
+	 * Boolean fields store the value their input means, including strings and ints from the REST route.
+	 *
+	 * The opposite value is saved first, so a stored value that did not change would fail the test.
+	 *
+	 * @dataProvider boolean_inputs
+	 *
+	 * @param string $field    Field name: daily or keep_data.
+	 * @param mixed  $value    Input.
+	 * @param bool   $expected Stored value the input means.
+	 */
+	public function test_boolean_fields_accept_strings_and_ints( $field, $value, $expected ) {
+		Settings::save( array( $field => ! $expected ) );
+		Settings::save( array( $field => $value ) );
+		$stored = 'daily' === $field ? Settings::daily() : Settings::keep_data();
+		$this->assertSame( $expected, $stored );
+	}
+
+	/**
+	 * Each boolean field with the inputs that mean false, and the inputs that mean true.
+	 *
+	 * @return array<string, array<int, mixed>>
+	 */
+	public function boolean_inputs(): array {
+		return array(
+			'daily false string'     => array( 'daily', 'false', false ),
+			'daily zero string'      => array( 'daily', '0', false ),
+			'daily zero int'         => array( 'daily', 0, false ),
+			'daily empty string'     => array( 'daily', '', false ),
+			'daily false bool'       => array( 'daily', false, false ),
+			'daily true string'      => array( 'daily', 'true', true ),
+			'daily one string'       => array( 'daily', '1', true ),
+			'daily one int'          => array( 'daily', 1, true ),
+			'daily true bool'        => array( 'daily', true, true ),
+			'keep_data false string' => array( 'keep_data', 'false', false ),
+			'keep_data zero string'  => array( 'keep_data', '0', false ),
+			'keep_data zero int'     => array( 'keep_data', 0, false ),
+			'keep_data empty string' => array( 'keep_data', '', false ),
+			'keep_data false bool'   => array( 'keep_data', false, false ),
+			'keep_data true string'  => array( 'keep_data', 'true', true ),
+			'keep_data one string'   => array( 'keep_data', '1', true ),
+			'keep_data one int'      => array( 'keep_data', 1, true ),
+			'keep_data true bool'    => array( 'keep_data', true, true ),
+		);
+	}
+
 	public function test_keep_data_leaves_settings_unwritten() {
 		$this->assertSame( array( 'keep_data' ), Settings::save( array( 'keep_data' => true ) ) );
 		$this->assertTrue( Settings::keep_data() );
