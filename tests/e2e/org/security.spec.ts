@@ -8,7 +8,16 @@ import { setPluginStatus } from '../utils/main-flow';
 // refusals: anonymous, a subscriber with their own valid nonce, and the administrator with a missing
 // or wrong one. tests/e2e/fixtures/security-probe.php lists our hooks and routes, and gives a user's
 // own nonce for an action (`nonce_for`).
-const REST: string[] = [];
+const REST: string[] = [
+	'/performant-guard/v1',
+	'/performant-guard/v1/check',
+	'/performant-guard/v1/check/cancel',
+	'/performant-guard/v1/products/(?P<id>\\d+)/check',
+	'/performant-guard/v1/orders/(?P<id>\\d+)/check',
+	'/performant-guard/v1/orders/(?P<id>\\d+)/review',
+	'/performant-guard/v1/status',
+	'/performant-guard/v1/settings',
+];
 const AJAX: string[] = [];
 const ADMIN_POST: string[] = [];
 

@@ -252,9 +252,7 @@ final class Lifecycle {
 		foreach ( self::CRON_HOOKS as $hook ) {
 			wp_unschedule_hook( $hook );
 		}
-		if ( function_exists( 'as_unschedule_all_actions' ) ) {
-			as_unschedule_all_actions( '', array(), 'perfguard' );
-		}
+		self::delete_scheduled_actions();
 		foreach ( self::OPTIONS as $option ) {
 			delete_option( $option );
 		}
@@ -268,6 +266,35 @@ final class Lifecycle {
 			delete_post_meta_by_key( $key );
 		}
 		self::delete_hpos_meta();
+	}
+
+	/**
+	 * Delete our Action Scheduler actions, of every status, and then our group, so nothing with our prefix
+	 * stays behind (QUALITY §3.1). Action Scheduler has no call to delete a group, so its one row goes with a
+	 * prepared delete on its slug, and only when no action of ours is left (bounded: 100 at a time, 100 times).
+	 * Without Action Scheduler loaded there is nothing to ask, and nothing is touched.
+	 */
+	private static function delete_scheduled_actions(): void {
+		if ( ! function_exists( 'as_get_scheduled_actions' ) || ! class_exists( 'ActionScheduler' ) || ! did_action( 'action_scheduler_init' ) ) {
+			return;
+		}
+		for ( $page = 0; $page < 100; $page++ ) {
+			$ids = as_get_scheduled_actions(
+				array(
+					'group'    => 'perfguard',
+					'per_page' => 100,
+				),
+				'ids'
+			);
+			if ( ! $ids ) {
+				global $wpdb;
+				$wpdb->delete( $wpdb->prefix . 'actionscheduler_groups', array( 'slug' => 'perfguard' ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- Action Scheduler cannot delete a group.
+				return;
+			}
+			foreach ( $ids as $id ) {
+				\ActionScheduler::store()->delete_action( (string) $id );
+			}
+		}
 	}
 
 	/**
