@@ -27,9 +27,6 @@ class ProductsTableTest extends WP_UnitTestCase {
 
 	public function set_up() {
 		parent::set_up();
-		if ( ! class_exists( 'GuardLab' ) ) {
-			$this->markTestSkipped( 'WooCommerce is not active.' );
-		}
 		\WC_Install::create_roles();
 		wp_roles()->for_site();
 		wp_set_current_user( self::factory()->user->create( array( 'role' => 'shop_manager' ) ) );
@@ -91,15 +88,17 @@ class ProductsTableTest extends WP_UnitTestCase {
 	public function test_other_views_and_exclusions() {
 		$this->check_all();
 		$this->assertSame( array( 'No cost cap' ), $this->names( $this->tab( 'no_cost' ) ) );
-		$ok = $this->names( $this->tab( 'ok' ) );
-		$this->assertContains( 'Good hoodie', $ok );
-		$this->assertGreaterThan( 1, count( $ok ) );
-		$all = '';
+		// Each variation prints as WooCommerce names it, "<parent name> - <attribute value>"; the parent itself is not a row in the OK view.
+		$this->assertEqualsCanonicalizing(
+			array( 'Good hoodie', 'Guard variable tee - S', 'Guard variable tee - M', 'Guard variable tee - L' ),
+			$this->names( $this->tab( 'ok' ) )
+		);
+		$all = array();
 		foreach ( array( 'attention', 'below_cost', 'sale_below_cost', 'under_min', 'no_cost', 'ok' ) as $view ) {
-			$all .= implode( '|', $this->names( $this->tab( $view ) ) ) . '|';
+			$all = array_merge( $all, $this->names( $this->tab( $view ) ) );
 		}
-		foreach ( array( 'Draft tee', 'Trashed tee', 'Guard bundle', 'Guard link' ) as $name ) {
-			$this->assertStringNotContainsString( $name, $all );
+		foreach ( array( 'Draft tee', 'Trashed tee', 'Guard bundle', 'Guard link', 'Guard variable tee' ) as $name ) {
+			$this->assertNotContains( $name, $all );
 		}
 	}
 
