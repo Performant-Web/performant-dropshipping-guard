@@ -310,7 +310,7 @@ Columns: order number (links to the order), order date, order status, order tota
 
 ## 9. Design
 
-- **Components** (18, one job each; CORE excluded): `Lifecycle` (requirements, compatibility declarations, activation, migrations, uninstall, privacy text), `Cogs` (every call to WooCommerce's cost API and the feature check), `Money` (price excl. tax, margin, rounding, suggested price), `Rules\ProductRules` (the F1 table), `Rules\OrderRules` (the F3 table), `ProductChecker` (check one item, write its meta), `OrderChecker` (check one order, write its meta, fire the action), `Listeners` (product, status, tax, setting and feature hooks into the checkers and the pending set), `Jobs` (`CheckJob` and the daily schedule on CORE C5), `Settings`, `Admin\Screen` (the shell and the three tabs), `Admin\ProductsTable`, `Admin\OrdersTable`, `Admin\OrderBox`, `Status` (header, counts, Site Health, diagnostics content), `Rest`, `RestMeta` (removes our meta from WooCommerce's REST responses and webhook payloads, §13), `Cli`.
+- **Components** (18, one job each; CORE excluded): `Lifecycle` (requirements, compatibility declarations, activation, migrations, uninstall, privacy text), `Cogs` (every call to WooCommerce's cost API and the feature check), `Money` (price excl. tax, margin, rounding, suggested price), `Rules\ProductRules` (the F1 table), `Rules\OrderRules` (the F3 table), `ProductChecker` (check one item, write its meta), `OrderChecker` (check one order, write its meta, fire the action), `Listeners` (product, status, tax, setting and feature hooks into the checkers and the pending set), `Jobs` (`CheckJob` and the daily schedule on CORE C5), `Settings`, `Admin\Screen` (the shell and the three tabs), `Admin\ProductsTable`, `Admin\OrdersTable`, `Admin\OrderBox`, `Status` (header, counts, Site Health, diagnostics content), `Rest`, `RestMeta` (removes our meta from WooCommerce's REST responses and webhook payloads, §13), `Cli` (with its helper `CliQueries`: the listing queries and rows).
 - **CORE:** C1, C2, C3, C4, C5, C6, C8, C12, C13, C14. C7 is not used: the plugin makes no HTTP request. How CORE reaches this repo is settled when the repo is created. No third-party library.
 - **Data.** No table of our own. Results live where WooCommerce keeps the product or order they describe.
 
@@ -355,6 +355,7 @@ Queries: the Products tab and the header's product counts use `WP_Query` on post
 | `src/Admin/OrdersTable.php`, `src/Admin/OrderBox.php` | F4 | shop_manager, an `edit_shop_orders`-only role (box hidden) |
 | `src/Rest.php` | F2, F4, F5 | administrator, shop_manager, subscriber and logged-out (refused) |
 | `src/Cli.php` | F6 | shell user |
+| `src/CliQueries.php` | F6 | shell user (read only; called by `Cli`) |
 | `src/Lifecycle.php` | §11, §14 | administrator, network administrator |
 
 ## 10. Performance budget
