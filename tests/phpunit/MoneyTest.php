@@ -32,13 +32,6 @@ class MoneyTest extends WP_UnitTestCase {
 		);
 	}
 
-	public function set_up() {
-		parent::set_up();
-		if ( ! class_exists( 'WC_Tax' ) ) {
-			$this->markTestSkipped( 'WooCommerce is not active.' );
-		}
-	}
-
 	/**
 	 * Run one worked example.
 	 *

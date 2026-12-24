@@ -15,13 +15,6 @@ use WP_UnitTestCase;
  */
 class GuardLabTest extends WP_UnitTestCase {
 
-	public function set_up() {
-		parent::set_up();
-		if ( ! class_exists( 'GuardLab' ) ) {
-			$this->markTestSkipped( 'WooCommerce is not active.' );
-		}
-	}
-
 	public function test_store_sets_options_taxes_and_cogs() {
 		\GuardLab::store();
 		$this->assertFalse( wc_prices_include_tax() );
@@ -39,7 +32,25 @@ class GuardLabTest extends WP_UnitTestCase {
 	public function test_products_have_the_costs_and_prices() {
 		\GuardLab::store();
 		$ids = \GuardLab::products();
-		$this->assertCount( 14, $ids );
+		$this->assertEqualsCanonicalizing(
+			array(
+				'Free sample',
+				'Below cost tee',
+				'Thin margin mug',
+				'Sale poster',
+				'Good hoodie',
+				'No cost cap',
+				'Draft tee',
+				'Trashed tee',
+				'Guard variable tee',
+				'Inherits',
+				'Own cost',
+				'Additive',
+				'Guard bundle',
+				'Guard link',
+			),
+			array_keys( $ids )
+		);
 		$this->assertEqualsWithDelta( 10.0, wc_get_product( $ids['Inherits'] )->get_cogs_total_value(), 0.001 );
 		$this->assertEqualsWithDelta( 12.0, wc_get_product( $ids['Additive'] )->get_cogs_total_value(), 0.001 );
 		$this->assertEqualsWithDelta( 12.0, wc_get_product( $ids['Own cost'] )->get_cogs_total_value(), 0.001 );
@@ -58,12 +69,25 @@ class GuardLabTest extends WP_UnitTestCase {
 		$this->assertEquals( $before, \GuardLab::snapshot() );
 	}
 
+	public function test_snapshot_sees_a_price_change() {
+		\GuardLab::store();
+		$ids    = \GuardLab::products();
+		$before = \GuardLab::snapshot();
+		$hoodie = wc_get_product( $ids['Good hoodie'] );
+		$hoodie->set_regular_price( '26.00' );
+		$hoodie->save();
+		// SnapshotTest relies on this: a snapshot that is always empty would pass the stability test above.
+		$this->assertNotEquals( $before, \GuardLab::snapshot() );
+	}
+
 	public function test_teardown_removes_the_lab_and_restores_options() {
 		$names  = array( 'woocommerce_default_country', 'woocommerce_currency', 'woocommerce_calc_taxes', 'woocommerce_prices_include_tax', 'woocommerce_price_num_decimals', 'perfguard_settings' );
 		$before = array();
 		foreach ( $names as $name ) {
 			$before[ $name ] = get_option( $name, 'missing' );
 		}
+		$features = wc_get_container()->get( FeaturesController::class );
+		$features->change_feature_enable( 'cost_of_goods_sold', false );
 		\GuardLab::store();
 		\GuardLab::products();
 		\GuardLab::teardown();
@@ -76,6 +100,7 @@ class GuardLabTest extends WP_UnitTestCase {
 		foreach ( $names as $name ) {
 			$this->assertSame( $before[ $name ], get_option( $name, 'missing' ), $name );
 		}
+		$this->assertFalse( $features->feature_is_enabled( 'cost_of_goods_sold' ) );
 	}
 
 	public function test_seed_script_up_and_down() {
