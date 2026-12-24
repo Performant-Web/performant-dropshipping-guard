@@ -51,14 +51,15 @@ class ProductRulesTest extends WP_UnitTestCase {
 	 */
 	public function rows(): array {
 		return array(
-			'below cost'    => array( '20', '', 22.0, 0.0, false, 'below_cost', 20.0, -10.0, 22.0 ),
-			'under min tax' => array( '25', '', 18.0, 20.0, true, 'under_min', 22.12, 18.63, 25.43 ),
-			'ok tax'        => array( '25.43', '', 18.0, 20.0, true, 'ok', 22.5, 20.0, null ),
-			'under min'     => array( '25', '', 18.0, 30.0, false, 'under_min', 25.0, 28.0, 25.72 ),
-			'sale'          => array( '30', '15', 18.0, 0.0, false, 'sale_below_cost', 30.0, 40.0, null ),
-			'no cost'       => array( '30', '', 0.0, 20.0, false, 'no_cost', 30.0, null, null ),
-			'price 0'       => array( '0', '', 5.0, 20.0, false, 'below_cost', 0.0, null, 6.25 ),
-			'suggestion'    => array( '25.45', '', 18.01, 20.0, true, 'ok', 22.52, 20.03, null ),
+			'below cost'     => array( '20', '', 22.0, 0.0, false, 'below_cost', 20.0, -10.0, 22.0 ),
+			'under min tax'  => array( '25', '', 18.0, 20.0, true, 'under_min', 22.12, 18.63, 25.43 ),
+			'ok tax'         => array( '25.43', '', 18.0, 20.0, true, 'ok', 22.5, 20.0, null ),
+			'under min'      => array( '25', '', 18.0, 30.0, false, 'under_min', 25.0, 28.0, 25.72 ),
+			'sale'           => array( '30', '15', 18.0, 0.0, false, 'sale_below_cost', 30.0, 40.0, null ),
+			'below and sale' => array( '20', '15', 22.0, 0.0, false, 'below_cost', 20.0, -10.0, 22.0 ),
+			'no cost'        => array( '30', '', 0.0, 20.0, false, 'no_cost', 30.0, null, null ),
+			'price 0'        => array( '0', '', 5.0, 20.0, false, 'below_cost', 0.0, null, 6.25 ),
+			'suggestion'     => array( '25.45', '', 18.01, 20.0, true, 'ok', 22.52, 20.03, null ),
 		);
 	}
 
@@ -171,5 +172,50 @@ class ProductRulesTest extends WP_UnitTestCase {
 			)
 		);
 		$this->assertSame( 'The price excl. tax is $20.00, below the cost of $22.00. Break-even price: $22.00.', ProductRules::fix( $r, 0.0 ) );
+	}
+
+	/**
+	 * The CAD store the fix texts are checked against (2 decimals, symbol on the left).
+	 */
+	private function use_cad_store(): void {
+		update_option( 'woocommerce_currency', 'CAD' );
+		update_option( 'woocommerce_currency_pos', 'left' );
+	}
+
+	public function test_fix_no_cost_text(): void {
+		$r = ProductRules::evaluate( $this->in( array( 'cost' => 0.0 ) ) );
+		$this->assertSame( 'no_cost', $r['status'] );
+		$this->assertSame( 'Enter a Cost of goods for this product (General tab) or this variation.', ProductRules::fix( $r, 0.0 ) );
+	}
+
+	public function test_fix_sale_below_cost_text(): void {
+		$this->use_cad_store();
+		$r = ProductRules::evaluate(
+			$this->in(
+				array(
+					'price'      => '30',
+					'sale_price' => '15',
+					'cost'       => 18.0,
+				)
+			)
+		);
+		$this->assertSame( 'sale_below_cost', $r['status'] );
+		$this->assertSame( 'A scheduled sale price of $15.00 is below the cost of $18.00.', ProductRules::fix( $r, 0.0 ) );
+	}
+
+	public function test_fix_under_min_text(): void {
+		$this->use_cad_store();
+		$r = ProductRules::evaluate(
+			$this->in(
+				array(
+					'price'      => '25',
+					'cost'       => 18.0,
+					'min_margin' => 30.0,
+				)
+			)
+		);
+		$this->assertSame( 'under_min', $r['status'] );
+		// The % signs are escaped in the format string; each number must be followed by exactly one %.
+		$this->assertSame( 'Margin 28.00%. Price for a 30.00% margin: $25.72.', ProductRules::fix( $r, 30.0 ) );
 	}
 }
