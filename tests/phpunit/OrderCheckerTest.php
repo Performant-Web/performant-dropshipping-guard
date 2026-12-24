@@ -25,9 +25,6 @@ class OrderCheckerTest extends WP_UnitTestCase {
 
 	public function set_up() {
 		parent::set_up();
-		if ( ! class_exists( 'GuardLab' ) ) {
-			$this->markTestSkipped( 'WooCommerce is not active.' );
-		}
 		\GuardLab::store();
 		$this->ids = \GuardOrders::orders();
 	}
@@ -107,7 +104,7 @@ class OrderCheckerTest extends WP_UnitTestCase {
 		$result = OrderChecker::check( $id );
 		$this->assertTrue( $result['flagged_now'] );
 		$this->assertSame( array( array( $id, 'below_cost' ) ), $fired );
-		$log = array_filter( (array) get_option( 'perfguard_events', array() ), static fn( $e ) => 'order_flagged' === ( $e['type'] ?? $e[1] ?? '' ) );
+		$log = array_filter( (array) get_option( 'perfguard_events', array() ), static fn( $e ) => 'order_flagged' === $e['type'] );
 		$this->assertCount( 1, $log );
 
 		$this->assertFalse( OrderChecker::check( $id )['flagged_now'] );
@@ -204,6 +201,7 @@ class OrderCheckerTest extends WP_UnitTestCase {
 		update_option( 'woocommerce_custom_orders_table_enabled', 'yes' );
 		try {
 			$id = \GuardOrders::orders()['C ok'];
+			$this->assertSame( '', get_post_meta( $id, '_perfguard_status', true ) );
 			OrderChecker::check( $id );
 			$this->assertSame( 'ok', get_post_meta( $id, '_perfguard_status', true ) );
 		} finally {
