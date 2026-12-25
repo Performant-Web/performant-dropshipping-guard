@@ -7,3 +7,7 @@
 .perfguard-box table{margin:.75em 0}
 .perfguard-box .perfguard-totals{margin:.5em 0}
 .perfguard-diagnostics{max-width:50em}
+@media screen and (max-width:782px){
+.wp-list-table td[data-colname]:not(.column-order):not(.column-product)::before{content:attr(data-colname) ": ";font-weight:600}
+.wp-list-table td.column-date{white-space:normal;word-break:normal;overflow-wrap:normal}
+}

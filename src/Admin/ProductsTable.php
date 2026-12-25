@@ -284,8 +284,9 @@ final class ProductsTable extends WP_List_Table {
 		$result = Cogs::enabled() ? ProductChecker::evaluate( $product ) : array( 'status' => '' );
 		$cells  = $this->cells( $product, $item->ID );
 		echo '<tr>';
-		foreach ( array_keys( $this->get_columns() ) as $column ) {
-			echo '<td class="column-' . esc_attr( $column ) . '">';
+		$columns = $this->get_columns();
+		foreach ( array_keys( $columns ) as $column ) {
+			echo '<td class="column-' . esc_attr( $column ) . '" data-colname="' . esc_attr( (string) $columns[ $column ] ) . '">';
 			if ( 'product' === $column ) {
 				$fix = ProductRules::fix( $result, Settings::min_margin() );
 				echo $cells['product']; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- built from escaped parts.

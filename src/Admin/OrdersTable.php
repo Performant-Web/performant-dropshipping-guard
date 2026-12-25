@@ -304,8 +304,9 @@ final class OrdersTable extends WP_List_Table {
 		}
 		$cells = $this->cells( $item );
 		echo '<tr>';
-		foreach ( array_keys( $this->get_columns() ) as $column ) {
-			echo '<td class="column-' . esc_attr( $column ) . '">' . $cells[ $column ] . '</td>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- every cell is escaped in cells().
+		$columns = $this->get_columns();
+		foreach ( array_keys( $columns ) as $column ) {
+			echo '<td class="column-' . esc_attr( $column ) . '" data-colname="' . esc_attr( (string) $columns[ $column ] ) . '">' . $cells[ $column ] . '</td>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- every cell is escaped in cells().
 		}
 		echo '</tr>';
 	}
