@@ -48,13 +48,59 @@ test.describe( 'Tables at 390 px', () => {
 		testsCli( `${ SEED } down` );
 	} );
 
+	const STACKED: Record< string, string[] > = {
+		products: [ 'status', 'cost', 'margin' ],
+		orders: [ 'status', 'date' ],
+	};
+
+	for ( const [ tab, columns ] of Object.entries( STACKED ) ) {
+		test( `${ tab } cells show their column name, and dates wrap between words only`, async ( { page } ) => {
+			await page.goto( `/wp-admin/admin.php?page=performant-dropshipping-guard&tab=${ tab }` );
+			for ( const col of columns ) {
+				const cell = page.locator( `table.wp-list-table tbody td.column-${ col }` ).first();
+				await expect( cell ).toBeVisible();
+				const header = normalise( await page.locator( `table.wp-list-table thead th.column-${ col }` ).first().textContent() );
+				expect( await cell.getAttribute( 'data-colname' ), `${ col } data-colname` ).toBe( header );
+				const label = await cell.evaluate( ( el ) => getComputedStyle( el, '::before' ).content );
+				expect( label, `${ col } ::before` ).toContain( header );
+			}
+			if ( tab === 'orders' ) {
+				const date = page.locator( 'table.wp-list-table tbody td.column-date' ).first();
+				const wrap = await date.evaluate( ( el ) => {
+					const style = getComputedStyle( el );
+					return [ style.wordBreak, style.overflowWrap ];
+				} );
+				expect( wrap ).toEqual( [ 'normal', 'normal' ] );
+			}
+		} );
+	}
+} );
+
+test.describe( 'Tables at 1280 px', () => {
+	test.use( { viewport: { width: 1280, height: 800 } } );
+	test.describe.configure( { timeout: 180_000 } );
+
+	test.beforeAll( () => {
+		testsCli( `${ SEED } up` );
+		testsCli( `${ ORDER } up` );
+	} );
+
+	test.afterAll( () => {
+		testsCli( `${ ORDER } down` );
+		testsCli( `${ SEED } down` );
+	} );
+
 	for ( const tab of [ 'products', 'orders' ] ) {
-		test( `${ tab } cells show their column name`, async ( { page } ) => {
+		test( `${ tab } status cell adds no label at wide widths`, async ( { page } ) => {
 			await page.goto( `/wp-admin/admin.php?page=performant-dropshipping-guard&tab=${ tab }` );
 			const cell = page.locator( 'table.wp-list-table tbody td.column-status' ).first();
 			await expect( cell ).toBeVisible();
 			const label = await cell.evaluate( ( el ) => getComputedStyle( el, '::before' ).content );
-			expect( label ).toContain( 'Status' );
+			expect( [ 'none', '', '""' ] ).toContain( label );
 		} );
 	}
 } );
+
+function normalise( text: string | null ): string {
+	return ( text ?? '' ).replace( /\s+/g, ' ' ).trim();
+}
