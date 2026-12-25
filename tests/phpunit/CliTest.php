@@ -42,9 +42,6 @@ class CliTest extends WP_UnitTestCase {
 
 	public function set_up() {
 		parent::set_up();
-		if ( ! class_exists( 'GuardLab' ) ) {
-			$this->markTestSkipped( 'WooCommerce is not active.' );
-		}
 		foreach ( wc_get_orders( array( 'limit' => -1 ) ) as $left ) {
 			$left->delete( true );
 		}

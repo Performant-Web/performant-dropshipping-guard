@@ -112,9 +112,6 @@ class RestMetaTest extends WP_UnitTestCase {
 	}
 
 	public function test_a_product_read_through_the_rest_api_has_no_our_keys(): void {
-		if ( ! class_exists( 'WC_Product_Simple' ) ) {
-			$this->markTestSkipped( 'WooCommerce is not active.' );
-		}
 		RestMeta::register();
 		// The test database may hold roles from before WooCommerce's install (RestTest does the same).
 		\WC_Install::create_roles();
@@ -147,9 +144,6 @@ class RestMetaTest extends WP_UnitTestCase {
 	 * @return array<int|string,int>
 	 */
 	private function lab_checked( bool $orders = true ): array {
-		if ( ! class_exists( 'GuardLab' ) ) {
-			$this->markTestSkipped( 'WooCommerce is not active.' );
-		}
 		\GuardLab::store();
 		$this->cogs( true );
 		$ids = \GuardLab::products();

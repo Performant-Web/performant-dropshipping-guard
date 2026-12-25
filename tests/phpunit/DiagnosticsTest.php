@@ -28,9 +28,6 @@ class DiagnosticsTest extends WP_UnitTestCase {
 
 	public function set_up() {
 		parent::set_up();
-		if ( ! class_exists( 'GuardLab' ) ) {
-			$this->markTestSkipped( 'WooCommerce is not active.' );
-		}
 		\WC_Install::create_roles();
 		wp_roles()->for_site();
 		foreach ( wc_get_orders( array( 'limit' => -1 ) ) as $left ) {

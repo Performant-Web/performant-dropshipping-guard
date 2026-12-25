@@ -23,9 +23,6 @@ class DailyCheckTest extends WP_UnitTestCase {
 
 	public function set_up() {
 		parent::set_up();
-		if ( ! class_exists( 'GuardLab' ) ) {
-			$this->markTestSkipped( 'WooCommerce is not active.' );
-		}
 		Lifecycle::stub_wc_version( '10.3.0' );
 		$this->cogs( true );
 		Jobs::use_runner( 'wp-cron' );
