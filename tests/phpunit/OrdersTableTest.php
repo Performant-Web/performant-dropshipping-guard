@@ -29,9 +29,6 @@ class OrdersTableTest extends WP_UnitTestCase {
 
 	public function set_up() {
 		parent::set_up();
-		if ( ! class_exists( 'GuardLab' ) ) {
-			$this->markTestSkipped( 'WooCommerce is not active.' );
-		}
 		\GuardLab::store();
 		\WC_Install::create_roles();
 		wp_roles()->for_site();

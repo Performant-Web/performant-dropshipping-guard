@@ -38,9 +38,6 @@ class ReadmeTest extends WP_UnitTestCase {
 	}
 
 	public function test_faq_quotes_the_cogs_off_message(): void {
-		if ( ! class_exists( 'GuardLab' ) ) {
-			$this->markTestSkipped( 'WooCommerce is not active.' );
-		}
 		$features = wc_get_container()->get( \Automattic\WooCommerce\Internal\Features\FeaturesController::class );
 		$features->change_feature_enable( 'cost_of_goods_sold', false );
 		Status::reset();

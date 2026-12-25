@@ -34,9 +34,6 @@ class OrderListenersTest extends WP_UnitTestCase {
 
 	public function set_up() {
 		parent::set_up();
-		if ( ! class_exists( 'GuardLab' ) ) {
-			$this->markTestSkipped( 'WooCommerce is not active.' );
-		}
 		update_option( 'perfguard_version', '1' );
 		\GuardLab::store();
 		$this->ids = \GuardOrders::orders();
