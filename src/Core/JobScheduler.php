@@ -51,7 +51,19 @@ final class JobScheduler {
 	public static function schedule( string $name ): void {
 		$hook = self::hook( $name );
 		if ( 'action-scheduler' === self::runner() ) {
-			if ( ! self::as( 'as_has_scheduled_action', $hook, array(), self::GROUP ) ) {
+			// Pending only: as_has_scheduled_action() also counts the in-progress action this batch runs in, and a
+			// run started from on_done would then wait for a batch nobody queued.
+			$pending = self::as(
+				'as_get_scheduled_actions',
+				array(
+					'hook'     => $hook,
+					'group'    => self::GROUP,
+					'status'   => 'pending',
+					'per_page' => 1,
+				),
+				'ids'
+			);
+			if ( array() === $pending ) {
 				self::as( 'as_enqueue_async_action', $hook, array(), self::GROUP );
 			}
 		} elseif ( ! wp_next_scheduled( $hook ) ) {
