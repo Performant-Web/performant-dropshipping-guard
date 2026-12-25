@@ -25,6 +25,13 @@ class ProductsTableTest extends WP_UnitTestCase {
 	 */
 	private array $ids = array();
 
+	/**
+	 * Extra product a test adds to the lab; deleted in tear_down().
+	 *
+	 * @var int
+	 */
+	private int $extra_id = 0;
+
 	public function set_up() {
 		parent::set_up();
 		\WC_Install::create_roles();
@@ -38,6 +45,10 @@ class ProductsTableTest extends WP_UnitTestCase {
 
 	public function tear_down() {
 		unset( $_GET['view'] );
+		if ( $this->extra_id ) {
+			wc_get_product( $this->extra_id )->delete( true );
+			$this->extra_id = 0;
+		}
 		$this->cogs( true );
 		\GuardLab::teardown();
 		Status::reset();
@@ -52,6 +63,33 @@ class ProductsTableTest extends WP_UnitTestCase {
 		foreach ( $this->ids as $id ) {
 			ProductChecker::check( $id );
 		}
+		Status::reset();
+	}
+
+	/**
+	 * The names the table shows for the lab products with these keys, read from the product objects
+	 * so that no separator is typed here (a variation shows as WooCommerce names it).
+	 *
+	 * @param string[] $keys Keys of $this->ids.
+	 * @return list<string>
+	 */
+	private function names_of( array $keys ): array {
+		return array_map( fn( string $key ) => wc_get_product( $this->ids[ $key ] )->get_name(), $keys );
+	}
+
+	/**
+	 * Adds a product whose suggested price has a fraction of a cent: 10.01 / 0.8 = 12.5125, so the
+	 * suggestion is 12.52 when rounded up and 12.51 (under the 20% floor) when rounded down.
+	 */
+	private function add_rounding_tee(): void {
+		$product = new \WC_Product_Simple();
+		$product->set_name( 'Rounding tee' );
+		$product->set_sku( \GuardLab::SKU_PREFIX . 'ROUNDING-TEE' );
+		$product->set_status( 'publish' );
+		$product->set_regular_price( '11.00' );
+		$product->set_cogs_value( 10.01 );
+		$this->extra_id = $product->save();
+		ProductChecker::check( $this->extra_id );
 		Status::reset();
 	}
 
@@ -88,16 +126,16 @@ class ProductsTableTest extends WP_UnitTestCase {
 	public function test_other_views_and_exclusions() {
 		$this->check_all();
 		$this->assertSame( array( 'No cost cap' ), $this->names( $this->tab( 'no_cost' ) ) );
-		// Each variation prints as WooCommerce names it, "<parent name> - <attribute value>"; the parent itself is not a row in the OK view.
+		// The parent variable product is not a row in the OK view; its three variations are.
 		$this->assertEqualsCanonicalizing(
-			array( 'Good hoodie', 'Guard variable tee - S', 'Guard variable tee - M', 'Guard variable tee - L' ),
+			$this->names_of( array( 'Good hoodie', 'Inherits', 'Own cost', 'Additive' ) ),
 			$this->names( $this->tab( 'ok' ) )
 		);
 		$all = array();
 		foreach ( array( 'attention', 'below_cost', 'sale_below_cost', 'under_min', 'no_cost', 'ok' ) as $view ) {
 			$all = array_merge( $all, $this->names( $this->tab( $view ) ) );
 		}
-		foreach ( array( 'Draft tee', 'Trashed tee', 'Guard bundle', 'Guard link', 'Guard variable tee' ) as $name ) {
+		foreach ( $this->names_of( array( 'Draft tee', 'Trashed tee', 'Guard bundle', 'Guard link', 'Guard variable tee' ) ) as $name ) {
 			$this->assertNotContains( $name, $all );
 		}
 	}
@@ -107,6 +145,11 @@ class ProductsTableTest extends WP_UnitTestCase {
 		$html = $this->tab();
 		$this->assertMatchesRegularExpression( '#Thin margin mug.*?Margin 10\.00%\. Price for a 20\.00% margin: .*?56\.25#s', $html );
 		$this->assertMatchesRegularExpression( '#Below cost tee.*?Break-even price: .*?22\.00.*?27\.50#s', $html );
+
+		$this->add_rounding_tee();
+		$html = $this->tab();
+		$this->assertMatchesRegularExpression( '#Rounding tee.*?Margin 9\.00%\. Price for a 20\.00% margin: .*?12\.52#s', $html );
+		$this->assertStringNotContainsString( '12.51', $html );
 	}
 
 	public function test_counts_match_status_and_evaluate_writes_nothing() {
