@@ -10,17 +10,12 @@ namespace Performant\DropshippingGuard;
 use Performant\DropshippingGuard\Core\Events;
 use Performant\DropshippingGuard\Core\Jobs;
 use Performant\DropshippingGuard\Jobs\CheckJob;
-use Performant\DropshippingGuard\Rules\ProductRules;
 
 /**
  * Four commands, each a thin wrapper over a run_*() method that returns the code, the messages and the rows.
  * The shell user counts as the owner, so there is no capability check. Nothing about a customer is read.
  */
 final class Cli {
-
-	private const PRODUCT_STATUSES = array( 'no_cost', 'below_cost', 'sale_below_cost', 'under_min', 'ok' );
-	private const ORDER_STATUSES   = array( 'other_currency', 'no_cost', 'below_cost', 'under_min', 'ok' );
-	private const FORMATS          = array( 'table', 'json', 'csv' );
 
 	/**
 	 * Register the commands, in WP-CLI only. --status and --format are checked by our code (exit 2), so they are not declared.
@@ -161,15 +156,8 @@ final class Cli {
 			return self::result( 1, $messages );
 		}
 		Status::reset();
-		$rows = array();
-		foreach ( Status::product_counts() as $slug => $count ) {
-			$rows[] = array(
-				'status' => $slug,
-				'count'  => (string) $count,
-			);
-		}
 		$messages[] = sprintf( 'Checked %d, skipped %d.', (int) ( $state['checked'] ?? 0 ), (int) ( $state['skipped'] ?? 0 ) );
-		return self::result( 0, $messages, $rows, array( 'status', 'count' ) );
+		return self::result( 0, $messages, CliQueries::count_rows(), array( 'status', 'count' ) );
 	}
 
 	/**
@@ -180,23 +168,13 @@ final class Cli {
 	 */
 	public static function run_products( array $assoc ): array {
 		Lifecycle::maybe_setup();
-		$bad = self::bad_format( $assoc );
+		$bad = CliQueries::bad_args( $assoc, CliQueries::PRODUCT_STATUSES );
 		if ( $bad ) {
 			return self::result( 2, array( $bad ) );
 		}
-		$statuses = array( 'below_cost', 'sale_below_cost', 'under_min' );
-		if ( isset( $assoc['status'] ) ) {
-			$statuses = array( (string) $assoc['status'] );
-			if ( ! in_array( $statuses[0], self::PRODUCT_STATUSES, true ) ) {
-				return self::result( 2, array( self::unknown( $statuses[0], self::PRODUCT_STATUSES ) ) );
-			}
-		}
+		$statuses = isset( $assoc['status'] ) ? array( (string) $assoc['status'] ) : array( 'below_cost', 'sale_below_cost', 'under_min' );
 		$messages = Cogs::enabled() ? array() : array( 'Checks are paused while Cost of Goods Sold is off.' );
-		$rows     = array();
-		foreach ( CliQueries::product_ids( $statuses ) as $id ) {
-			$rows[] = CliQueries::product_row( $id );
-		}
-		return self::result( 0, $messages, $rows, CliQueries::PRODUCT_FIELDS );
+		return self::result( 0, $messages, CliQueries::product_rows( $statuses ), CliQueries::PRODUCT_FIELDS );
 	}
 
 	/**
@@ -240,28 +218,15 @@ final class Cli {
 	 */
 	public static function run_orders( array $assoc ): array {
 		Lifecycle::maybe_setup();
-		$bad = self::bad_format( $assoc );
+		$bad = CliQueries::bad_args( $assoc, CliQueries::ORDER_STATUSES );
 		if ( $bad ) {
 			return self::result( 2, array( $bad ) );
 		}
 		$unreviewed = ! empty( $assoc['unreviewed'] );
-		if ( isset( $assoc['status'] ) ) {
-			if ( ! in_array( (string) $assoc['status'], self::ORDER_STATUSES, true ) ) {
-				return self::result( 2, array( self::unknown( (string) $assoc['status'], self::ORDER_STATUSES ) ) );
-			}
-			$status = array( (string) $assoc['status'] );
-		} else {
-			$status = $unreviewed ? array( 'below_cost', 'under_min' ) : null;
-		}
-		$messages = Cogs::enabled() ? array() : array( 'Checks are paused while Cost of Goods Sold is off.' );
-		$rows     = array();
-		foreach ( CliQueries::order_ids( $status, $unreviewed ) as $order_id ) {
-			$order = wc_get_order( $order_id );
-			if ( $order instanceof \WC_Order ) {
-				$rows[] = CliQueries::order_row( $order );
-			}
-		}
-		return self::result( 0, $messages, $rows, CliQueries::ORDER_FIELDS );
+		$default    = $unreviewed ? array( 'below_cost', 'under_min' ) : null;
+		$status     = isset( $assoc['status'] ) ? array( (string) $assoc['status'] ) : $default;
+		$messages   = Cogs::enabled() ? array() : array( 'Checks are paused while Cost of Goods Sold is off.' );
+		return self::result( 0, $messages, CliQueries::order_rows( $status, $unreviewed ), CliQueries::ORDER_FIELDS );
 	}
 
 	/**
@@ -283,18 +248,7 @@ final class Cli {
 			return self::result( 2, array( sprintf( 'Product %d is not a simple product or a variation, so it is not checked.', $id ) ) );
 		}
 		Status::reset();
-		$d   = wc_get_price_decimals();
-		$amt = static fn( $v, int $dec ) => null === $v ? '' : Money::format( (float) $v, $dec );
-		$row = array(
-			'id'         => (string) $r['id'],
-			'status'     => (string) $r['status'],
-			'label'      => ProductRules::label( $r['status'] ),
-			'price_ex'   => $amt( $r['price_ex'], $d ),
-			'cost'       => 'not_for_sale' === $r['status'] ? '' : $amt( $r['cost'], $d ),
-			'margin_pct' => $amt( $r['margin_pct'], 2 ),
-			'suggested'  => $amt( $r['suggested'], $d ),
-			'fix'        => ProductRules::fix( $r, Settings::min_margin() ),
-		);
+		$row = CliQueries::checked_row( $r );
 		return self::result( 0, array(), array( $row ), array_keys( $row ) );
 	}
 
@@ -304,28 +258,6 @@ final class Cli {
 	private static function full_running(): bool {
 		$p = CheckJob::progress();
 		return null !== $p && 'full' === $p['kind'];
-	}
-
-	/**
-	 * The message for a bad --format, or ''.
-	 *
-	 * @param array<string,mixed> $assoc Args.
-	 */
-	private static function bad_format( array $assoc ): string {
-		if ( isset( $assoc['format'] ) && ! in_array( $assoc['format'], self::FORMATS, true ) ) {
-			return sprintf( "Unknown format '%s'. Use one of: table, json, csv.", (string) $assoc['format'] ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
-		}
-		return '';
-	}
-
-	/**
-	 * The unknown --status message.
-	 *
-	 * @param string   $value Given value.
-	 * @param string[] $valid Allowed slugs.
-	 */
-	private static function unknown( string $value, array $valid ): string {
-		return sprintf( "Unknown status '%s'. Use one of: %s.", $value, implode( ', ', $valid ) );
 	}
 
 	/**

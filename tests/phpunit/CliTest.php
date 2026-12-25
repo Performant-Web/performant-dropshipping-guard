@@ -120,11 +120,14 @@ class CliTest extends WP_UnitTestCase {
 	public function test_orders_same_date_newest_id_first(): void {
 		$ids  = array_values( $this->orders );
 		$when = new \WC_DateTime( '2026-01-01 10:00:00' );
+		// First move every order to processing and check it, then give them all the same date.
+		foreach ( array_keys( $this->orders ) as $name ) {
+			\Performant\DropshippingGuard\OrderChecker::check( wc_get_order( $this->processing( $name ) ) );
+		}
 		foreach ( $ids as $id ) {
 			$order = wc_get_order( $id );
 			$order->set_date_created( $when );
 			$order->save();
-			\Performant\DropshippingGuard\OrderChecker::check( wc_get_order( $this->processing( array_search( $id, $this->orders, true ) ) ) );
 		}
 		$got = array_map( 'intval', array_column( Cli::run_orders( array() )['items'], 'id' ) );
 		$exp = $ids;
@@ -133,9 +136,7 @@ class CliTest extends WP_UnitTestCase {
 	}
 
 	public function test_orders_unreviewed_with_hpos(): void {
-		if ( ! class_exists( \Automattic\WooCommerce\Internal\DataStores\Orders\CustomOrdersTableController::class ) ) {
-			$this->markTestSkipped( 'HPOS is not available.' );
-		}
+		$this->assertTrue( class_exists( \Automattic\WooCommerce\Internal\DataStores\Orders\CustomOrdersTableController::class ), 'The dev image must have WooCommerce with HPOS.' );
 		// Orders made on the posts storage are out of sync, so start clean and make them with HPOS on.
 		foreach ( wc_get_orders( array( 'limit' => -1 ) ) as $left ) {
 			$left->delete( true );
