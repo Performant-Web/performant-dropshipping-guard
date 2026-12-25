@@ -183,6 +183,37 @@ class JobsTest extends WP_UnitTestCase {
 	}
 
 	/**
+	 * A run started from on_done lives inside the batch's own, still in-progress, action: it needs a new one.
+	 */
+	public function test_action_scheduler_queues_a_batch_while_the_current_action_is_in_progress() {
+		if ( ! function_exists( 'as_get_scheduled_actions' ) ) {
+			$this->markTestSkipped( 'Action Scheduler is not loaded.' );
+		}
+		Jobs::use_runner( 'action-scheduler' );
+		Jobs::start( 'test', array( 'done' => 0 ) );
+		$ids = as_get_scheduled_actions(
+			array(
+				'hook'   => 'perfguard_job_test',
+				'status' => \ActionScheduler_Store::STATUS_PENDING,
+			),
+			'ids'
+		);
+		\ActionScheduler::store()->log_execution( (string) $ids[0] );
+
+		\Performant\DropshippingGuard\Core\JobScheduler::schedule( 'test' );
+
+		$pending = as_get_scheduled_actions(
+			array(
+				'hook'   => 'perfguard_job_test',
+				'status' => \ActionScheduler_Store::STATUS_PENDING,
+			),
+			'ids'
+		);
+		$this->assertCount( 1, $pending );
+		Jobs::cancel( 'test' );
+	}
+
+	/**
 	 * WordPress 6.6 changed the stored autoload value from 'no' to 'off', so both count as not autoloaded.
 	 */
 	public function test_the_option_is_not_autoloaded() {
