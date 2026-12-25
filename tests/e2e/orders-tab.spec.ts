@@ -33,3 +33,28 @@ test.describe( 'Orders tab', () => {
 		await expect( page.locator( '#perfguard-margin' ) ).toBeVisible();
 	} );
 } );
+
+test.describe( 'Tables at 390 px', () => {
+	test.use( { viewport: { width: 390, height: 800 } } );
+	test.describe.configure( { timeout: 180_000 } );
+
+	test.beforeAll( () => {
+		testsCli( `${ SEED } up` );
+		testsCli( `${ ORDER } up` );
+	} );
+
+	test.afterAll( () => {
+		testsCli( `${ ORDER } down` );
+		testsCli( `${ SEED } down` );
+	} );
+
+	for ( const tab of [ 'products', 'orders' ] ) {
+		test( `${ tab } cells show their column name`, async ( { page } ) => {
+			await page.goto( `/wp-admin/admin.php?page=performant-dropshipping-guard&tab=${ tab }` );
+			const cell = page.locator( 'table.wp-list-table tbody td.column-status' ).first();
+			await expect( cell ).toBeVisible();
+			const label = await cell.evaluate( ( el ) => getComputedStyle( el, '::before' ).content );
+			expect( label ).toContain( 'Status' );
+		} );
+	}
+} );
