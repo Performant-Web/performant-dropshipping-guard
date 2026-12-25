@@ -12,10 +12,13 @@ namespace Performant\DropshippingGuard;
  */
 final class CliQueries {
 
-	public const PRODUCT_FIELDS = array( 'id', 'parent_id', 'name', 'status', 'price', 'price_ex', 'cost', 'margin_pct' );
-	public const ORDER_FIELDS   = array( 'id', 'number', 'date', 'order_status', 'status', 'revenue', 'cost', 'margin', 'margin_pct', 'reviewed' );
-	private const PRODUCT_PAGE  = 500;
-	private const ORDER_PAGE    = 100;
+	public const PRODUCT_FIELDS   = array( 'id', 'parent_id', 'name', 'status', 'price', 'price_ex', 'cost', 'margin_pct' );
+	public const ORDER_FIELDS     = array( 'id', 'number', 'date', 'order_status', 'status', 'revenue', 'cost', 'margin', 'margin_pct', 'reviewed' );
+	public const PRODUCT_STATUSES = array( 'no_cost', 'below_cost', 'sale_below_cost', 'under_min', 'ok' );
+	public const ORDER_STATUSES   = array( 'other_currency', 'no_cost', 'below_cost', 'under_min', 'ok' );
+	private const FORMATS         = array( 'table', 'json', 'csv' );
+	private const PRODUCT_PAGE    = 500;
+	private const ORDER_PAGE      = 100;
 
 	/**
 	 * Product and variation IDs with one of the statuses, in the views' order.
@@ -208,5 +211,86 @@ final class CliQueries {
 			'margin_pct'   => $get( 'margin_pct' ),
 			'reviewed'     => '' === $rev ? '' : $fmt( (int) $rev ),
 		);
+	}
+
+	/**
+	 * Rows for the products with one of the statuses.
+	 *
+	 * @param string[] $statuses Status slugs.
+	 * @return list<array<string,string>>
+	 */
+	public static function product_rows( array $statuses ): array {
+		return array_map( array( self::class, 'product_row' ), self::product_ids( $statuses ) );
+	}
+
+	/**
+	 * Rows for the listed orders, newest first.
+	 *
+	 * @param ?string[] $statuses   Statuses, or null for any stored one.
+	 * @param bool      $unreviewed Only orders without a review.
+	 * @return list<array<string,string>>
+	 */
+	public static function order_rows( ?array $statuses, bool $unreviewed ): array {
+		$rows = array();
+		foreach ( self::order_ids( $statuses, $unreviewed ) as $order_id ) {
+			$order = wc_get_order( $order_id );
+			if ( $order instanceof \WC_Order ) {
+				$rows[] = self::order_row( $order );
+			}
+		}
+		return $rows;
+	}
+
+	/**
+	 * One row per product status with its count.
+	 *
+	 * @return list<array<string,string>>
+	 */
+	public static function count_rows(): array {
+		$rows = array();
+		foreach ( Status::product_counts() as $slug => $count ) {
+			$rows[] = array(
+				'status' => $slug,
+				'count'  => (string) $count,
+			);
+		}
+		return $rows;
+	}
+
+	/**
+	 * The row for a product just checked.
+	 *
+	 * @param array<string,mixed> $r Result of ProductChecker::check().
+	 * @return array<string,string>
+	 */
+	public static function checked_row( array $r ): array {
+		$d   = wc_get_price_decimals();
+		$amt = static fn( $v, int $dec ) => null === $v ? '' : Money::format( (float) $v, $dec );
+		return array(
+			'id'         => (string) $r['id'],
+			'status'     => (string) $r['status'],
+			'label'      => Rules\ProductRules::label( $r['status'] ),
+			'price_ex'   => $amt( $r['price_ex'], $d ),
+			'cost'       => 'not_for_sale' === $r['status'] ? '' : $amt( $r['cost'], $d ),
+			'margin_pct' => $amt( $r['margin_pct'], 2 ),
+			'suggested'  => $amt( $r['suggested'], $d ),
+			'fix'        => Rules\ProductRules::fix( $r, Settings::min_margin() ),
+		);
+	}
+
+	/**
+	 * The message for a bad --format or --status, or ''.
+	 *
+	 * @param array<string,mixed> $assoc Args.
+	 * @param string[]            $valid Allowed status slugs.
+	 */
+	public static function bad_args( array $assoc, array $valid ): string {
+		if ( isset( $assoc['format'] ) && ! in_array( $assoc['format'], self::FORMATS, true ) ) {
+			return sprintf( "Unknown format '%s'. Use one of: table, json, csv.", (string) $assoc['format'] ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+		}
+		if ( isset( $assoc['status'] ) && ! in_array( (string) $assoc['status'], $valid, true ) ) {
+			return sprintf( "Unknown status '%s'. Use one of: %s.", (string) $assoc['status'], implode( ', ', $valid ) );
+		}
+		return '';
 	}
 }
