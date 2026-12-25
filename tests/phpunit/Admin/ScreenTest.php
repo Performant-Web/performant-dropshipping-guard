@@ -9,6 +9,7 @@ namespace Performant\DropshippingGuard\Tests\Admin;
 
 use Performant\DropshippingGuard\Admin\Screen;
 use Performant\DropshippingGuard\Jobs\CheckJob;
+use Performant\DropshippingGuard\Plugin;
 use Performant\DropshippingGuard\Rest;
 use Performant\DropshippingGuard\Settings;
 use Performant\DropshippingGuard\Status;
@@ -35,6 +36,7 @@ class ScreenTest extends WP_UnitTestCase {
 		$this->cogs( true );
 		Status::reset();
 		unset( $_GET['tab'] );
+		set_current_screen( 'front' );
 		parent::tear_down();
 	}
 
@@ -87,6 +89,22 @@ class ScreenTest extends WP_UnitTestCase {
 		$this->assertStringContainsString( 'Checking products:', $this->render() );
 		CheckJob::cancel();
 		\GuardLab::teardown();
+	}
+
+	/**
+	 * The unit tests call the callbacks directly, so only this one notices a missing boot hook.
+	 */
+	public function test_boot_hooks_the_menu_and_the_assets(): void {
+		// register() hooks only in the admin.
+		set_current_screen( 'dashboard' );
+		remove_action( 'admin_menu', array( Screen::class, 'add_menu' ), 60 );
+		remove_action( 'admin_enqueue_scripts', array( Screen::class, 'enqueue' ) );
+		( new \ReflectionProperty( Plugin::class, 'booted' ) )->setValue( null, false );
+
+		Plugin::boot();
+
+		$this->assertNotFalse( has_action( 'admin_menu', array( Screen::class, 'add_menu' ) ) );
+		$this->assertNotFalse( has_action( 'admin_enqueue_scripts', array( Screen::class, 'enqueue' ) ) );
 	}
 
 	public function test_assets_load_only_on_our_screen(): void {
