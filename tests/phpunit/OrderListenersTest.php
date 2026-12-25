@@ -216,7 +216,7 @@ class OrderListenersTest extends WP_UnitTestCase {
 	}
 
 	public function test_budget_with_posts_storage(): void {
-		$this->assert_budget();
+		$this->assert_budget( 'posts' );
 	}
 
 	public function test_budget_with_hpos(): void {
@@ -228,7 +228,7 @@ class OrderListenersTest extends WP_UnitTestCase {
 		update_option( 'woocommerce_custom_orders_table_enabled', 'yes' );
 		try {
 			$this->ids = \GuardOrders::orders();
-			$this->assert_budget();
+			$this->assert_budget( 'HPOS' );
 		} finally {
 			\GuardOrders::teardown();
 			update_option( 'woocommerce_custom_orders_table_enabled', 'no' );
@@ -236,7 +236,12 @@ class OrderListenersTest extends WP_UnitTestCase {
 		}
 	}
 
-	private function assert_budget(): void {
+	/**
+	 * The failure message carries the measured count, so any failure prints it (SPEC §10: 12 or fewer).
+	 *
+	 * @param string $storage Which order storage the budget ran under, for the message.
+	 */
+	private function assert_budget( string $storage ): void {
 		global $wpdb;
 		$order = wc_get_order( $this->ids['A below cost'] );
 		$http  = 0;
@@ -260,7 +265,11 @@ class OrderListenersTest extends WP_UnitTestCase {
 			}
 		}
 		$this->assertSame( 'below_cost', $this->meta( $this->ids['A below cost'], '_perfguard_status' ) );
-		$this->assertLessThanOrEqual( 12, count( $ours ) );
+		$this->assertLessThanOrEqual(
+			12,
+			count( $ours ),
+			sprintf( '%s: %d queries of ours, SPEC §10 allows 12', $storage, count( $ours ) )
+		);
 		$this->assertSame( 0, $http );
 	}
 }
