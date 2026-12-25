@@ -7,7 +7,7 @@
 | Slug | `performant-dropshipping-guard` (free on WordPress.org when checked 2026-12-06; recheck before submission) |
 | Status | draft |
 | Category | store-operations |
-| Last updated | 2026-12-19 |
+| Last updated | 2026-12-25 |
 | Minimum versions | WordPress 6.8, PHP 8.0 (factory `research/PRODUCTION_PROFILE.md`); WooCommerce 10.3, the release in which Cost of Goods Sold left beta and became part of WooCommerce (§16) |
 | Research | factory `research/performant-dropshipping-guard.md` (figures of 2026-12-06), rechecked in §4 and §16 |
 | Taste and defaults | factory [`design-guidance.md`](https://github.com/Performant-Web/factory/blob/main/design-guidance.md) |
@@ -81,6 +81,19 @@ The importers are the plugins these stores already run; this plugin works beside
 | Hooks when costs update | v0.1: the actions and filters in §9 | §9 |
 | Analytics integration | later | §7 |
 
+**Parity, v0.2.** Each row below turns one **later** row above into a feature. The rows above are not changed; where they say later, this table says what v0.2 does.
+
+| Their free version | Ours | Where |
+| --- | --- | --- |
+| Cost and profit columns in the products list, sortable (the row marked later) | **v0.2:** a Margin column in WooCommerce's products list for simple products, sortable by margin; the Products tab stays | F10 |
+| Order cost and profit columns in the orders list (the row marked later) | **v0.2:** a Margin column in WooCommerce's orders list, with HPOS and with the posts storage; the Orders tab and the box stay | F10 |
+| Order cost and profit options: a share of shipping, fees (the row marked later) | **v0.2:** two switches, "Count shipping charged as revenue" and "Count fees charged as revenue", both off, so v0.1 results stay as they are until the owner turns them on | F8 |
+| Extra costs: fixed or percentage on every order, per order, by payment gateway, by shipping method (the row marked later) | **v0.2:** up to 20 rules the owner writes, each a fixed amount, a percentage or both, for every order, for a payment gateway or for a shipping method | F7 |
+| Extra costs from order meta; import costs from other product meta | not doing in v0.2: both read another plugin's data (Must never 7); under "Decisions for Mike" in the PR | — |
+| Extra cost typed on one order | not doing in v0.2: it needs a new order meta key, which changes what uninstall deletes; under "Decisions for Mike" in the PR | — |
+| Multi-currency rates (their paid version) | **v0.2:** a rate the owner types for each currency, applied to an order's revenue; no rate is fetched | F9 |
+| Analytics integration (the row marked later) | **v0.2:** one report in WooCommerce's Analytics, from the results we already store | F11 |
+
 ## 5. Search keywords
 
 | Field | Value |
@@ -123,6 +136,20 @@ The plugin does the whole "am I selling at a loss?" job for one store, and all o
 - **A list of paid orders waiting to be placed with the supplier.** WooCommerce's Orders screen already filters by status and sorts by date.
 - **Extra costs** (payment fees, shipping, per-order costs), **costs read from an importer's own data, a column in WooCommerce's lists, multi-currency, analytics:** each is a parity row marked later.
 - **Checking orders placed before the plugin was active** in bulk: WooCommerce records costs only on orders placed while Cost of Goods Sold is on, so older orders mostly have none. Any one order can be checked from its screen.
+
+### Scope in v0.2
+
+v0.2 is written now from what v0.1 marks later. It needs no outside connection, no new Composer or npm dependency and no new personal data, and it adds no uninstall step: every new setting lives in the existing option `perfguard_settings`, and no new order or product meta key exists. Everything in §6 still holds. Where §9 says v0.1 adds "no column in WooCommerce's lists", v0.2 adds the two columns of F10; nothing else in v0.1 changes.
+
+| Capability | In v0.2 |
+| --- | --- |
+| Extra costs: rules for every order, a payment gateway or a shipping method (F7) | **v0.2** |
+| Shipping and fees charged to the customer counted as revenue, by switch (F8) | **v0.2** |
+| Orders in other currencies checked at a rate the owner types (F9) | **v0.2** |
+| A Margin column in WooCommerce's products and orders lists (F10) | **v0.2** |
+| A margin report in WooCommerce's Analytics (F11) | **v0.2** |
+
+**Not in v0.2 (decided in the PR that wrote this section):** costs read from another plugin's meta or from order meta (§6.7); a cost typed on one order (a new meta key, so a change to uninstall). Pro candidates stay where they are.
 
 ## 8. User flows and acceptance criteria
 
@@ -308,6 +335,94 @@ Columns: order number (links to the order), order date, order status, order tota
 - [ ] Given Cost of Goods Sold is off, then `wp performant-guard check` prints the header's red text and exits 1.
 - [ ] Given `wp performant-guard products --status=nope`, then it exits 2 and lists the valid slugs.
 
+## v0.2 flows
+
+Everything below is **v0.2**. It extends F3 and F5 without rewording them: with no v0.2 setting changed, every v0.1 result is exactly as F3 and F5 say. Capability for every new screen part and route: `manage_woocommerce`. The new settings keys live in `perfguard_settings` (§9, v0.2 data). v0.2 is done when every box below is ticked.
+
+**v0.2 build order.** Not tied to a release (Mike, 2026-12-25): v0.2 issues are taken as soon as the v0.1 pieces they extend exist. Milestone 5: `Money` conversion and the v0.2 `Settings` keys with their validation (F9, F7, F8, the Settings tab sections). Milestone 6: `Rules\ExtraCosts`, then `OrderRules` and `OrderChecker` extended for F7, F8 and F9, and the box's extra rows. Milestone 7: `Admin\ListColumns` (F10). Milestone 8: `Admin\AnalyticsReport` and `GET /report` (F11); §15 questions 6 and 7 are answered in milestones 7 and 8.
+
+**F7 Extra costs.** Code: `Rules\ExtraCosts` (pure: rules and an order's figures in, an amount out), `OrderChecker`, `Settings`, `Admin\Screen` (Settings tab).
+
+*Rules.* The owner writes up to 20 rules on the Settings tab, section "Extra costs". A rule has: *applies to* (`all` every order, `gateway` orders paid with a payment gateway, `shipping` orders with a shipping line of a shipping method); *id* (the gateway's or the shipping method's id; empty for `all`); *fixed* (0 to 100,000, up to the store's decimals; default 0); *percent* (0 to 100, up to 2 decimals; default 0); *of* (`total`, the order total including tax and shipping, or `products`, the revenue of the product lines R of F3; default `total`). A rule with fixed 0 and percent 0 is refused. A rule's amount is `fixed + percent ÷ 100 × base`, rounded half up to decimals; the extra cost X is the sum of the amounts of every rule that applies, rounded the same way.
+
+*In the order check.* X is added to the cost: C′ = C + X, and the stored `_perfguard_cost` is C′, so the margin M = R − C′ (R as F8 and F9 say). X is 0 when no rule applies, which is every order of a store that wrote no rule. X is added only when the result is not `no_cost` or `other_currency`: extra costs never make an order with no recorded product cost look checked. Line details are unchanged. In F3's result table, row 3 reads, in v0.2, "at least one line with cost has line revenue < line cost, **or M < 0**"; the fix text for an order flagged only by M < 0 is "Extra costs take this order below cost." With no rule, M < 0 implies a line below cost, so v0.1 results do not change.
+
+*Not recalculated.* Saving rules changes no stored result; they apply to orders checked from then on and to "Check again" (the same rule as F3). The box shows the rule's effect as "Extra costs <X>", computed as the stored C′ minus the sum of the line costs the box computes now.
+
+*States.*
+
+| State | Shown |
+| --- | --- |
+| No rule | "No extra costs. Add a rule for payment fees or supplier shipping." and "Add a rule" |
+| 20 rules | "Add a rule" is disabled with "You can have up to 20 rules." |
+| A rule whose gateway or shipping method is no longer in WooCommerce | the rule stays, marked "Not found in WooCommerce", and still applies to an order that carries that id |
+| Invalid value | the route answers 400 `perfguard_invalid` naming the field (for example `extra_rules.3.percent`); nothing is saved |
+| Not allowed | 403 or 401 as everywhere |
+
+- [ ] Given a rule "payment gateway `stripe`, fixed 0.30, percent 2.9 of total" and an order of 50.00 total paid with `stripe`, one line 50.00 with cost 30.00, then X is 1.75 (0.30 + 1.45), C′ is 31.75, M is 18.25 and the margin % is 36.50.
+- [ ] Given a rule "every order, fixed 4.00" and an order with one line 20.00, cost 17.00, then M is −1.00, the status is `below_cost` and the fix text is "Extra costs take this order below cost.".
+- [ ] Given the same rule and an order with no line cost, then the status is `no_cost` and X is not added.
+- [ ] Given a rule for shipping method `flat_rate` and an order with a `flat_rate` shipping line and one with `local_pickup`, then only the first gets the amount.
+- [ ] Given rules saved after an order was checked, then the order's stored values do not change until "Check again".
+- [ ] Given 21 rules, a percent of 100.01, a fixed of −1, or a rule with 0 and 0, then the route answers 400 `perfguard_invalid` and nothing is saved.
+- [ ] Given a rule is saved or removed, then no full check starts (rules touch orders only) and no product is read.
+
+**F8 Shipping and fees as revenue.** Code: `Rules\OrderRules`, `OrderChecker`, `Settings`.
+
+Two switches on the Settings tab, section "Order profit": "Count shipping charged as revenue" and "Count fees charged as revenue", both off. When on, R of F3 gains the order's shipping lines (`get_total()` of each, excluding tax) or its fee lines (`get_total()` of each, excluding tax), rounded to decimals; a negative fee (a discount fee) lowers R. Shipping and fee lines have no cost, so they raise R and never C. The per-line "below cost" test of F3 is unchanged and uses product lines only. R is 0 only when it is the sum of nothing. Margin % uses the new R. The box shows one row "Shipping and fees counted" with the amount, computed as the stored R minus the sum of the product line revenues the box computes now, and only when a switch is on. With both off, R is exactly F3's. Taxes are never counted.
+
+- [ ] Given "shipping" on and an order with one line 50.00 (cost 30.00) and a shipping line 8.00 excl. tax, then R is 58.00, C 30.00, M 28.00 and the margin % 48.28.
+- [ ] Given "fees" on and a fee line of −5.00, then R falls by 5.00.
+- [ ] Given both off and the same order, then R is 50.00 as in F3.
+- [ ] Given a shipping line and no product line with a cost, then the status is `no_cost`.
+- [ ] Given a switch is changed, then no stored result changes and no check starts.
+
+**F9 Orders in other currencies.** Code: `Money` (conversion, a pure function), `Rules\OrderRules`, `OrderChecker`, `Settings`.
+
+*Rates.* Section "Currencies" on the Settings tab: up to 20 rows, each a currency code that WooCommerce lists (three capital letters, not the store's own) and a *rate*, how many units of the store currency one unit of that currency is worth (greater than 0, up to 6 decimals). The plugin fetches no rate (Must never 3); the owner types it and is shown the date it was last saved. In F3, row 1 reads, in v0.2, "the order's currency differs from the store's **and has no rate**". An order in a currency with a rate is checked: each line's revenue (and, by F8, shipping and fees) and the order total used by F7 are multiplied by the rate and rounded half up to decimals, before every sum; line costs and extra-cost amounts are already in the store currency. The stored amounts are in the store currency, and the box says "Converted from <currency> at <rate>, your setting". The rate used is not stored; the box recomputes lines with the rate now, and shows "Items or settings changed since the check. Press Check again." (v0.2 wording for the line F4 words "Items changed since the check") when the lines computed now differ from the stored R or C.
+
+*States.* No rate: the status stays `other_currency` with its F3 fix text and the added "Add a rate for <currency> in Settings, then press Check again." A rate removed later changes no stored result.
+
+- [ ] Given a CAD store, a rate of 1.45 for EUR and an EUR order with one line 40.00 (cost 50.00 CAD), then line revenue is 58.00, the status is `ok` or `under_min` by the margin, and no `other_currency` is stored.
+- [ ] Given an EUR order and no EUR rate, then the status is `other_currency` as in v0.1.
+- [ ] Given a rate of 0, −1, 1.1234567, or the store's own currency, then the route answers 400 `perfguard_invalid`; given 21 rows, the same.
+- [ ] Given a rate changed after an order was checked, then the stored values stay and the box shows the "Items or settings changed" line.
+- [ ] Given a rate is saved, then the plugin makes no HTTP request.
+
+**F10 Margin columns in WooCommerce's lists.** Code: `Admin\ListColumns`. Setting "Show a Margin column in WooCommerce's lists" on the Settings tab, on by default; when off, nothing is added.
+
+*Products list.* A column "Margin" (after Price) for the rows that are simple products with a stored result: the status label, and for `below_cost`, `sale_below_cost`, `under_min` and `ok` the margin % ("−10.00%"), with the fix text as the cell's title; `no_cost` shows "No cost"; a variable, grouped, external or not-for-sale product shows "—". The column is sortable: ascending is `_perfguard_sort` ascending (worst first), descending the reverse. Sorting uses a named meta clause with an `EXISTS` and a `NOT EXISTS` branch, so a product without a result is listed last and no product disappears from the list. It reads the meta that the list's own query has already loaded; it makes no query per row.
+
+*Orders list.* A column "Margin" with, for a checked order, the status label and the margin % (and "Reviewed" when reviewed); "Not checked" for an order with no result; nothing for a refund. Added on both screens WooCommerce has: the HPOS list and the posts-storage list (hook names in §15 question 6). Not sortable. It reads the order objects the list has loaded; no query per row.
+
+*States.* Cost of Goods Sold off: stored results still show, as on the tabs. A user without the capability gets no column, and the column's cells never appear in a response a customer can reach.
+- [ ] Given the guard fixture, when WooCommerce's products list is opened, then "Free sample", "Below cost tee", "Thin margin mug" and "Sale poster" show their labels and margins, the variable product shows "—", and a draft shows "—".
+- [ ] Given the column is sorted ascending, then the order is the Needs attention order of F2 first, then `ok`, then products without a result, and the list holds as many products as with no sort.
+- [ ] Given HPOS on, in a second run HPOS on with sync, and in a third the posts storage, then the orders list shows the same labels and margins.
+- [ ] Given the setting is off, then neither list has our column and no query of ours runs on either.
+- [ ] Given a shop manager without `manage_woocommerce` (a custom role with `edit_shop_orders` and `edit_products`), then neither list shows our column.
+- [ ] Given a list page of 20 rows, then the column adds 2 queries of ours or fewer.
+
+**F11 Margin report in Analytics.** Code: `Admin\AnalyticsReport` (registers the report and its script on WooCommerce's Analytics screen only), `Rest` (`GET /report`).
+
+*The report* "Margin" in WooCommerce's Analytics shows, for the date range Analytics already holds: checked orders, flagged orders, revenue R, cost C, margin M and margin %, and a row per day with the same figures (up to 92 days). The figures come only from our stored order results, by order date, through `wc_get_orders()` with `meta_query`, 5,000 orders at most per range, summed in PHP; nothing is stored for the report and no table is added. Orders with status `no_cost` or `other_currency` are counted in "not checked for margin", not in the sums. The route is `GET /report?after=<date>&before=<date>`.
+
+*States.*
+
+| State | Shown |
+| --- | --- |
+| No checked order in the range | "No checked order in this range." |
+| More than 5,000 checked orders, or more than 92 days | 400 `perfguard_range_too_large`, shown as "Choose a shorter range (92 days or 5,000 orders at most)." |
+| Cost of Goods Sold off | the stored results are still used, with "Checks are paused while Cost of Goods Sold is off." |
+| Not allowed | 403 or 401; the report is not registered for a user without the capability |
+| Analytics not available (WooCommerce's Analytics is off) | nothing is added and no error shows |
+
+- [ ] Given the guard fixture's orders, when the report is requested for their dates, then R, C, M and margin % equal the sums of the stored values of the checked orders and the days add up to the totals.
+- [ ] Given a range of 93 days, or a range with 5,001 checked orders, then the route answers 400 `perfguard_range_too_large`.
+- [ ] Given an order refunded after the check, then the report still shows the stored figures (F3).
+- [ ] Given a user without the capability, then the route answers 403 and the script is not enqueued.
+- [ ] Given any other admin screen or the Analytics screen with the report not opened, then no script of ours loads on it except on the Analytics screen.
+
 ## 9. Design
 
 - **Components** (18, one job each; CORE excluded): `Lifecycle` (requirements, compatibility declarations, activation, migrations, uninstall, privacy text), `Cogs` (every call to WooCommerce's cost API and the feature check), `Money` (price excl. tax, margin, rounding, suggested price), `Rules\ProductRules` (the F1 table), `Rules\OrderRules` (the F3 table), `ProductChecker` (check one item, write its meta), `OrderChecker` (check one order, write its meta, fire the action), `Listeners` (product, status, tax, setting and feature hooks into the checkers and the pending set), `Jobs` (`CheckJob` and the daily schedule on CORE C5), `Settings`, `Admin\Screen` (the shell and the three tabs), `Admin\ProductsTable`, `Admin\OrdersTable`, `Admin\OrderBox`, `Status` (header, counts, Site Health, diagnostics content), `Rest`, `RestMeta` (removes our meta from WooCommerce's REST responses and webhook payloads, §13), `Cli` (with its helper `CliQueries`: the listing queries and rows).
@@ -358,6 +473,32 @@ Queries: the Products tab and the header's product counts use `WP_Query` on post
 | `src/CliQueries.php` | F6 | shell user (read only; called by `Cli`) |
 | `src/Lifecycle.php` | §11, §14 | administrator, network administrator |
 
+## 9a. Design, v0.2
+
+- **Components added (3, one job each; v0.1 has 18, so 21):** `Rules\ExtraCosts` (F7: the rules and an order's figures in, the extra cost out), `Admin\ListColumns` (F10: both columns, the sort clause and the setting), `Admin\AnalyticsReport` (F11: the report's registration, its script and its data). Extended without a new class: `Money` (conversion at a rate), `Rules\OrderRules` (the v0.2 rows of F3), `OrderChecker` (R, C′ and conversion), `Settings` (the new keys and their validation), `Admin\Screen` (the new Settings sections), `Admin\OrderBox` (the extra rows), `Rest` (`GET /report`, the settings validation), `Status` (the new settings in diagnostics).
+- **CORE:** no addition.
+- **Data, v0.2.** No table and no new meta key. New keys in the existing option `perfguard_settings` (autoload off), so nothing changes in uninstall (§14):
+
+| Key | Type | Default |
+| --- | --- | --- |
+| `ship_in`, `fees_in` | bool | off |
+| `extra_rules` | list of at most 20 `{scope, id, fixed, percent, of}` (F7) | empty |
+| `rates` | map of at most 20 currency code to rate (F9), with the time it was saved | empty |
+| `columns` | bool (F10) | on |
+
+A settings array stored by v0.1 lacks these keys; each read falls back to its default, so no migration is needed.
+- **REST, v0.2.** `POST /settings` carries the new keys and answers 400 `perfguard_invalid` with the field's path; it starts no full check for them. Added: `GET /report` (F11), refusing with 400 `perfguard_range_too_large`, 400 `perfguard_invalid` (a date that does not parse), 403 and 401.
+- **Hooks for developers, v0.2.** Filter `perfguard_extra_cost( float $extra, WC_Order $order )`, after the rules and before rounding; filter `perfguard_currency_rate( float $rate, string $currency )`, so a developer's own code can supply a rate; neither is called by us with data off the site.
+- **Admin UI, v0.2.** Two columns (F10) and one report (F11) are the only additions outside our screen. Still no dashboard widget, no admin-bar item and no notice. `assets/analytics.js` loads only on WooCommerce's Analytics screen.
+- **Component → flows map, v0.2.**
+
+| Component (path) | Flows | Roles |
+| --- | --- | --- |
+| `src/Rules/ExtraCosts.php`, `src/Money.php`, `src/Rules/OrderRules.php`, `src/OrderChecker.php` | F7, F8, F9 | customer (checkout), administrator, shop_manager |
+| `src/Admin/ListColumns.php` | F10 | administrator, shop_manager, a role with `edit_shop_orders` only (column hidden) |
+| `src/Admin/AnalyticsReport.php`, `src/Rest.php` | F11 | administrator, shop_manager, subscriber and logged-out (refused) |
+| `src/Settings.php`, `src/Admin/Screen.php` | F7, F8, F9, F10 | administrator, shop_manager |
+
 ## 10. Performance budget
 
 | Context | Budget | How measured |
@@ -371,6 +512,18 @@ Queries: the Products tab and the header's product counts use `WP_Query` on post
 | Autoloaded options | `perfguard_version` only, under 50 bytes | autoload test (STANDARDS §4.3) |
 
 *A query of ours* is any query whose call stack passes through our namespace, including the queries WooCommerce or WordPress make inside a function we called (`wc_get_orders()`, `save_meta_data()`); the perf mu-plugin's per-caller count measures it. The Orders tab's 25 follow from its plan: the list (one paginated `wc_get_orders()` and the hydration of 20 orders), the two header counts of orders waiting for review, the grouped product count and our options. Only the current view shows a count; the other view links have none.
+
+## 10a. Performance budget, v0.2
+
+| Context | Budget | How measured |
+| --- | --- | --- |
+| Front-end pages, cart and checkout | unchanged: +0 queries, nothing of ours | as §10 |
+| The request that moves an order to a checked status, with rules, shipping or fees, or a rate set | 14 queries of ours or fewer (§10's 12 plus 2); no HTTP request; the rules and rates are read from the one settings option already loaded | the same test as §10, with 20 rules and 20 rates set |
+| WooCommerce's products list and orders list, with the column | 2 queries of ours or fewer per page of 20 rows; 0 when the setting is off | per-caller query count on a 20-row page, both order storages |
+| Settings tab | 12 queries of ours or fewer | as §10 |
+| `GET /report` | 8 queries of ours or fewer; at most 5,000 orders and 92 days; under 500 ms (nightly) on the large fixture | large fixture |
+| `assets/analytics.js` | 8 KB or less gzipped, on the Analytics screen only | the build's size check; the org suite's asset check |
+| Autoloaded options | unchanged: `perfguard_version` only | autoload test |
 
 ## 11. Compatibility
 
@@ -408,12 +561,33 @@ Queries: the Products tab and the header's product counts use `WP_Query` on post
 
 Edge cases to test, each with its expected result: a price of 0 with a cost (`below_cost`, sort −999999, margin % empty); a non-taxable product in a store that enters prices with tax (price excl. tax equals the price); a zero-rate class (the same); a compound rate (price excl. tax from `WC_Tax`, checked against a hand calculation in the test); a variation whose parent is a draft (`not_for_sale`); a disabled variation (post status `private`: `not_for_sale`); an expired sale whose sale price WooCommerce has not yet cleared (still flagged `sale_below_cost` while the sale price differs from the price, a known limit); an order with only a fee line (`no_cost`); an order whose product was deleted later (the box still shows the recorded line); a status change from completed back to processing (no re-check); Cost of Goods Sold switched off and on (checks pause, then a full check starts); the job runner on Action Scheduler and on plain WP-Cron; a 5,001st pending ID (a full check instead).
 
+## 12a. Tests that prove it, v0.2
+
+The guard lab gains: orders paid with two gateways and shipped by two methods, an EUR order and a GBP order on the CAD store, an order with a shipping line and a fee line, and a custom role with `edit_shop_orders` and `edit_products` only.
+
+| Flow # | Test (type, file) | Passes when |
+| --- | --- | --- |
+| F7 | PHPUnit `Rules/ExtraCostsTest`, `OrderCheckerTest` (rules) | every F7 criterion, rounding included |
+| F8 | PHPUnit `Rules/OrderRulesTest`, `OrderCheckerTest` (switches) | every F8 criterion; both off equals F3's table |
+| F9 | PHPUnit `MoneyTest`, `OrderCheckerTest` (rates) | every F9 criterion; the request log shows no HTTP request |
+| F7 to F9 settings | PHPUnit `SettingsTest`; Playwright `settings-v02.spec` | each invalid value answers 400 `perfguard_invalid` with its field path; valid values save, and none starts a check |
+| F10 | PHPUnit `ListColumnsTest`; Playwright `list-columns.spec` (HPOS on, sync on, posts storage) | every F10 criterion, the query count per page |
+| F11 | PHPUnit `RestReportTest`; Playwright `analytics.spec` | every F11 criterion; axe-core clean on the report |
+| Must never 1 | `SnapshotTest` extended to the v0.2 flows | product and order data outside `_perfguard_*` unchanged, the columns, the report and settings saves included |
+| Must never 3 | the request log | no HTTP request from rates, rules, columns or the report |
+| Must never 6 | `OrderCheckerTest` leftover scan | no new order meta key; the stored keys are those of §9 |
+| §14 | the uninstall suite, unchanged | no `perfguard` option and no `_perfguard_` meta left; the new settings go with `perfguard_settings` |
+
+Edge cases to test, each with its expected result: a percentage rule on an order whose total is 0 (amount is the fixed part only); a gateway id with capital letters or spaces (refused); a shipping rule on an order with two shipping lines of the same method (applied once); a fee line only, no shipping, with "fees" on (R gains the fee); a refund after the check (unchanged); the rate saved with six decimals and a line of 0.01; a rule that outlives its gateway; the sort on a store of 5,000 products where 1 has a result (all 5,000 listed); the report on a range with a deleted order (the order is skipped); a request to the report with an end date before the start (400 `perfguard_invalid`).
+
 ## 13. Privacy, security and outside connections
 
 - **Requests made by the site itself:** none. The readme's "External services" section says: "This plugin does not connect to any outside service." Nothing is ever sent to us. No account, no card, no email address asked for.
 - **Requests made by a browser:** none beyond the site's own admin screens; no third-party script, style or font.
 - **Personal data stored:** none. The order meta holds amounts, a status, and the times of the check and of "Mark as reviewed", not who pressed it. WooCommerce's own exporter and eraser cover the order; when WooCommerce anonymises an order, our amounts carry nothing personal. So no exporter or eraser is registered; `Lifecycle` registers privacy-policy text (CORE C13) saying the plugin stores cost and margin figures about products and orders and nothing about customers, and contacts no outside service.
 - **Security beyond STANDARDS §3:** every route and the box check `manage_woocommerce` (filterable) and the REST nonce; the order and product ids in routes are checked to be what the route expects before anything is read. Costs and margins are never shown on a page a customer can reach. Our meta keys are removed from WooCommerce's own REST responses and webhook payloads for products, variations and orders (filters `woocommerce_rest_prepare_product_object`, `woocommerce_rest_prepare_product_variation_object`, `woocommerce_rest_prepare_shop_order_object`), so they are never sent to an address the owner set for something else.
+
+- **v0.2:** no new personal data and no outside request. Settings hold amounts, rates and gateway or shipping-method ids, which are store configuration, not customer data. The columns and the report show stored results to users with the capability only.
 
 ## 14. Install, upgrade, deactivate, uninstall
 
@@ -423,6 +597,8 @@ Edge cases to test, each with its expected result: a price of 0 with a cost (`be
 - **Uninstall:** deletes every option of §9, the scheduled jobs and the event log; deletes our meta keys from products, variations and orders in the posts storage with `delete_post_meta_by_key()`, and from the HPOS order meta table (the table WooCommerce names `{prefix}wc_orders_meta`, when it exists, whether or not WooCommerce is active) with one prepared `DELETE … WHERE meta_key IN (…)` per batch of 10,000 rows, because loading every order to delete seven keys would not finish on a large store. With "Keep data" ticked, the product and order results, the settings, `perfguard_version` and the event log stay; scheduled jobs, run state and the pending set are removed. The scheduled jobs are our Action Scheduler actions of every status (pending, in progress, complete, failed, canceled) and our `perfguard` group row; Action Scheduler has no call to delete a group, so that one row, which exists only because we scheduled into it, goes with a prepared delete on its slug once our actions are gone. This is our data, not another plugin's (§6.7).
 - **Multisite:** as §11; uninstall walks the sites 100 at a time.
 
+- **v0.2 upgrade and uninstall:** no migration (§9a: a missing key reads as its default) and no change to uninstall (no new option, no new meta key).
+
 ## 15. Open questions
 
 1. **Does `save_meta_data()` on a product leave its `date_modified` alone and fire no product save hook?** *Answered in milestone 1: yes. `ProductCheckerTest` shows that after a check writes meta, the product's `post_modified_gmt` is unchanged and `woocommerce_update_product` did not fire again, so results are written through the product object.*
@@ -430,6 +606,11 @@ Edge cases to test, each with its expected result: a price of 0 with a cost (`be
 3. **Does `wc_get_orders()` with `meta_query` give the same results with the posts storage as with HPOS?** *Answered in milestone 2, with a workaround: no. Plain `meta_query` does not work on the posts storage, because WooCommerce drops it with a `wc_doing_it_wrong` notice. With the scoped filter on `woocommerce_order_data_store_cpt_get_orders_query` that §9 describes, `OrdersTableTest::test_same_results_with_every_storage` shows the same orders in the same order on the posts storage, HPOS with sync off and HPOS with sync on. This follows the lead's decision on #42 (2026-12-24 11:15).*
 4. **The exact hook names for a tax rate added, changed or deleted, for the Cost of Goods Sold switch changing, and the three `woocommerce_rest_prepare_*` filters of §13**, read from WooCommerce's source; and that `woocommerce_order_status_<status>` fires for an order created directly in that status (F3). *Answered in milestone 2: it does; an order created through `POST /wc/v3/orders` with status `processing` is checked, and `OrderListenersTest` asserts it.* *Answered in milestone 3 for tax rates and the switch, read from WooCommerce's source: `woocommerce_tax_rate_added`, `woocommerce_tax_rate_updated` (both with the ID and the rate) and `woocommerce_tax_rate_deleted` (the ID), fired by `WC_Tax`; the switch is the option `woocommerce_feature_cost_of_goods_sold_enabled` (`FeaturesController::feature_enable_option_name()`), stored with `update_option()` by `change_feature_enable()`, so `update_option_…` and `add_option_…` fire. The three `woocommerce_rest_prepare_*` filters stay open until milestone 4.* *Answered in the RestMeta change (#64): read in WooCommerce's source, its REST controllers apply `woocommerce_rest_prepare_{$this->post_type}_object` (for example `includes/rest-api/Controllers/Version3/class-wc-rest-refunds-controller.php`), giving `woocommerce_rest_prepare_product_object` (`product`), `woocommerce_rest_prepare_product_variation_object` (`product_variation`) and `woocommerce_rest_prepare_shop_order_object` (`shop_order`), each with `( WP_REST_Response $response, $object, WP_REST_Request $request )`. Webhook payloads for `wp_api_v2` and `wp_api_v3` are read through a REST request (`WC_Webhook::get_wp_api_payload()` calls `RestApiUtil::get_endpoint_data()`), so the filters cover them.*
 5. **Whether WooCommerce's order cache must be cleared after uninstall's direct delete.** *Answered in milestone 4, read in WooCommerce 11.4.1's `OrdersTableDataStore` (`src/Internal/DataStores/Orders/OrdersTableDataStore.php`): yes, it can. It caches order data, meta included, in the group `orders_data` (`get_cache_group()`) and the meta in the group `orders`, and nothing in the direct delete clears them. After the delete, uninstall calls `wp_cache_flush_group()` for both groups when `wp_cache_supports( 'flush_group' )`, and does nothing otherwise (never `wp_cache_flush()`).*
+
+## 15a. Open questions, v0.2
+
+6. **The hook names for a column in the HPOS orders list and in the posts-storage orders list, and for a sortable column and the sort query of the products list; and the ids of WooCommerce's payment gateways and shipping methods for the Settings tab's lists.** To be read from WooCommerce's source in milestone 7; answered here when it is done.
+7. **How a report is added to WooCommerce's Analytics (the script handles it depends on, and how a report receives the date range), and that this needs no dependency beyond `@wordpress/scripts`.** To be read from WooCommerce's source in milestone 8. If it needs more, F11 stops and the lead is asked.
 
 ## 16. Sources
 
