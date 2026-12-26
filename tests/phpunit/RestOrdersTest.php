@@ -181,19 +181,30 @@ class RestOrdersTest extends WP_UnitTestCase {
 		$res = $this->call( "/orders/$id/review", array( 'reviewed' => true ) );
 		$this->assertSame( 200, $res->get_status() );
 		$this->assertFalse( $res->get_data()['changed'] );
+		$this->assertSame( 1000, $res->get_data()['reviewed'] );
 		$this->assertSame( '1000', $this->meta( $id, '_perfguard_reviewed' ) );
 
 		$res = $this->call( "/orders/$id/review", array( 'reviewed' => false ) );
 		$this->assertTrue( $res->get_data()['changed'] );
 		$this->assertSame( '', $this->meta( $id, '_perfguard_reviewed' ) );
 
-		global $wpdb;
-		$wpdb->queries = array();
-		$res           = $this->call( "/orders/$id/review", array( 'reviewed' => false ) );
+		// $wpdb->queries stayed empty even with save_queries on, so the log is taken from the 'query' filter, which runs for every query.
+		wp_cache_flush();
+		$log     = array();
+		$capture = static function ( $sql ) use ( &$log ) {
+			$log[] = array( $sql, implode( ' ', array_column( ( new \Exception() )->getTrace(), 'class' ) ) );
+			return $sql;
+		};
+		add_filter( 'query', $capture );
+		$res = $this->call( "/orders/$id/review", array( 'reviewed' => false ) );
+		remove_filter( 'query', $capture );
 		$this->assertSame( 200, $res->get_status() );
 		$this->assertFalse( $res->get_data()['changed'] );
-		foreach ( (array) $wpdb->queries as $q ) {
-			$this->assertDoesNotMatchRegularExpression( '/^\s*(INSERT|UPDATE|DELETE)/i', $q[0] );
+		$this->assertNotEmpty( $log, 'The route reads the order, so the log must not be empty.' );
+		foreach ( $log as list( $sql, $caller ) ) {
+			$is_write = 1 === preg_match( '/^\s*(INSERT|UPDATE|DELETE)\b/i', $sql );
+			$is_ours  = false !== strpos( $caller, 'Performant\\DropshippingGuard' );
+			$this->assertFalse( $is_write && $is_ours, 'No write query of ours on a no-change call: ' . $sql );
 		}
 	}
 
