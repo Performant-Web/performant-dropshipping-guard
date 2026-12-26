@@ -44,6 +44,7 @@ test.describe( 'Settings v0.2', () => {
 		await expect( page.getByLabel( 'Payment gateway' ) ).toHaveValue( 'bacs' );
 		await expect( page.getByLabel( 'Fixed' ) ).toHaveValue( '0.3' );
 		await expect( page.getByLabel( 'Percent' ) ).toHaveValue( '2.9' );
+		await expect( page.getByLabel( 'Currency' ) ).toHaveValue( 'EUR' );
 		await expect( page.getByLabel( 'Rate' ) ).toHaveValue( '1.45' );
 		await expect( page.getByLabel( 'Count shipping charged as revenue' ) ).toBeChecked();
 
