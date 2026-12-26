@@ -13,9 +13,11 @@ use Automattic\WooCommerce\Internal\DataStores\Orders\CustomOrdersTableControlle
 use Automattic\WooCommerce\Internal\DataStores\Orders\DataSynchronizer;
 use Performant\DropshippingGuard\Admin\ListColumns;
 use Performant\DropshippingGuard\Jobs\CheckJob;
+use Performant\DropshippingGuard\OrderChecker;
 use Performant\DropshippingGuard\ProductChecker;
 use Performant\DropshippingGuard\Settings;
 use Performant\DropshippingGuard\Status;
+use WC_Order;
 use WP_Query;
 use WP_UnitTestCase;
 
@@ -211,8 +213,44 @@ class ListColumnsTest extends WP_UnitTestCase {
 		$this->assertArrayHasKey( ListColumns::COLUMN, $sortable );
 	}
 
+	/**
+	 * Count the queries of ours that run while $render runs: those whose call stack passes through our namespace (SPEC §10).
+	 *
+	 * @param callable $render What to run.
+	 */
+	private function queries_of_ours( callable $render ): int {
+		$count = 0;
+		$tally = static function ( $q ) use ( &$count ) {
+			// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_wp_debug_backtrace_summary -- Test only: finds who issued the query.
+			foreach ( wp_debug_backtrace_summary( null, 0, false ) as $frame ) {
+				if ( str_starts_with( (string) $frame, 'Performant\\DropshippingGuard\\' ) && ! str_contains( (string) $frame, '\\Tests\\' ) ) {
+					++$count;
+					break;
+				}
+			}
+			return $q;
+		};
+		add_filter( 'query', $tally );
+		try {
+			$render();
+		} finally {
+			remove_filter( 'query', $tally );
+		}
+		return $count;
+	}
+
 	public function test_product_rows_make_no_query_of_ours(): void {
 		ListColumns::hook();
+		$this->assertLessThanOrEqual( 2, $this->queries_of_ours( $this->product_rows() ) );
+	}
+
+	public function test_product_rows_make_no_query_with_columns_off(): void {
+		Settings::save( array( 'columns' => false ) );
+		ListColumns::hook();
+		$this->assertSame( 0, $this->queries_of_ours( $this->product_rows() ) );
+	}
+
+	private function product_rows(): callable {
 		$query = new WP_Query(
 			array(
 				'post_type'      => 'product',
@@ -220,19 +258,113 @@ class ListColumnsTest extends WP_UnitTestCase {
 				'posts_per_page' => 20,
 			)
 		);
-		$count = 0;
-		$tally = static function ( $q ) use ( &$count ) {
-			++$count;
-			return $q;
+		return static function () use ( $query ) {
+			foreach ( $query->posts as $post ) {
+				ob_start();
+				do_action( 'manage_product_posts_custom_column', ListColumns::COLUMN, $post->ID );
+				ob_end_clean();
+			}
 		};
-		add_filter( 'query', $tally );
-		foreach ( $query->posts as $post ) {
-			ob_start();
-			do_action( 'manage_product_posts_custom_column', ListColumns::COLUMN, $post->ID );
-			ob_end_clean();
+	}
+
+	/**
+	 * Twenty lab orders, half of them checked, loaded as the list's own query loads them.
+	 *
+	 * @return WC_Order[]
+	 */
+	private function twenty_orders(): array {
+		$ids = array_values( \GuardOrders::orders() );
+		$ids = array_merge( $ids, array_values( \GuardOrders::orders() ) );
+		$ids = array_slice( $ids, 0, 20 );
+		$this->assertCount( 20, $ids );
+		foreach ( array_slice( $ids, 0, 10 ) as $id ) {
+			$order = wc_get_order( $id );
+			$order->set_status( 'processing' );
+			$order->save();
+			OrderChecker::check( $id );
 		}
-		remove_filter( 'query', $tally );
-		$this->assertLessThanOrEqual( 2, $count );
+		return array_map( 'wc_get_order', $ids );
+	}
+
+	/**
+	 * Render the 20 order cells through the list's own action for the storage.
+	 *
+	 * @param bool $hpos Whether HPOS is the storage.
+	 */
+	private function render_orders( bool $hpos ): callable {
+		$orders = $this->twenty_orders();
+		return static function () use ( $orders, $hpos ) {
+			foreach ( $orders as $order ) {
+				ob_start();
+				if ( $hpos ) {
+					do_action( 'manage_woocommerce_page_wc-orders_custom_column', ListColumns::COLUMN, $order );
+				} else {
+					do_action( 'manage_shop_order_posts_custom_column', ListColumns::COLUMN, $order->get_id() );
+				}
+				ob_end_clean();
+			}
+		};
+	}
+
+	/**
+	 * Run $test with the storage in place, and put it back.
+	 *
+	 * @param bool     $hpos Whether HPOS is the storage.
+	 * @param callable $test Receives nothing.
+	 */
+	private function with_storage( bool $hpos, callable $test ): void {
+		if ( $hpos ) {
+			if ( ! class_exists( CustomOrdersTableController::class ) ) {
+				$this->markTestSkipped( 'HPOS is not available.' );
+			}
+			update_option( 'woocommerce_custom_orders_table_data_sync_enabled', 'no' );
+			wc_get_container()->get( DataSynchronizer::class )->create_database_tables();
+			update_option( 'woocommerce_custom_orders_table_enabled', 'yes' );
+		}
+		\GuardOrders::teardown();
+		try {
+			$test();
+		} finally {
+			\GuardOrders::teardown();
+			update_option( 'woocommerce_custom_orders_table_enabled', 'no' );
+			update_option( 'woocommerce_custom_orders_table_data_sync_enabled', 'no' );
+		}
+	}
+
+	public function test_order_rows_stay_within_the_budget_on_hpos(): void {
+		$this->with_storage(
+			true,
+			function () {
+				$render = $this->render_orders( true );
+				ListColumns::hook();
+				$this->assertLessThanOrEqual( 2, $this->queries_of_ours( $render ) );
+			}
+		);
+	}
+
+	public function test_order_rows_stay_within_the_budget_on_posts_storage(): void {
+		$this->with_storage(
+			false,
+			function () {
+				$render = $this->render_orders( false );
+				ListColumns::hook();
+				$this->assertLessThanOrEqual( 2, $this->queries_of_ours( $render ) );
+			}
+		);
+	}
+
+	public function test_order_rows_make_no_query_with_columns_off(): void {
+		Settings::save( array( 'columns' => false ) );
+		foreach ( array( true, false ) as $hpos ) {
+			$this->with_storage(
+				$hpos,
+				function () use ( $hpos ) {
+					$render = $this->render_orders( $hpos );
+					ListColumns::hook();
+					$this->assertSame( 0, $this->queries_of_ours( $render ) );
+				}
+			);
+		}
 	}
 
 	public function test_orders_cell_with_every_storage(): void {
