@@ -64,18 +64,105 @@
 
 	var form = document.querySelector( '[data-perfguard-settings]' );
 	if ( form ) {
+		var q = function ( el, sel ) {
+			return el.querySelector( sel );
+		};
+		var rows = function ( list ) {
+			return form.querySelectorAll( '[data-perfguard-list=' + list + '] [data-perfguard-row]' );
+		};
+		var limits = function () {
+			[ 'rules', 'rates' ].forEach( function ( l ) {
+				var full = rows( l ).length >= 20;
+				q( form, '[data-perfguard-add=' + l + ']' ).disabled = full;
+				q( form, '[data-perfguard-limit=' + l + ']' ).hidden = ! full;
+			} );
+			q( form, '[data-perfguard-empty]' ).hidden = rows( 'rules' ).length > 0;
+		};
+		var val = function ( row, f ) {
+			var el = q( row, '[data-f=' + f + ']:not([hidden])' );
+			return el ? el.value : '';
+		};
+		var kinds = function ( row ) {
+			var scope = val( row, 'scope' );
+			row.querySelectorAll( '[data-kind]' ).forEach( function ( s ) {
+				s.hidden = s.getAttribute( 'data-kind' ) !== scope;
+			} );
+		};
+		form.addEventListener( 'click', function ( ev ) {
+			var add = ev.target.closest( '[data-perfguard-add]' );
+			var rm = ev.target.closest( '[data-perfguard-remove]' );
+			if ( add ) {
+				var l = add.getAttribute( 'data-perfguard-add' );
+				var row = q( form, '[data-perfguard-tpl=' + l + ']' ).content.firstElementChild.cloneNode( true );
+				q( form, '[data-perfguard-list=' + l + ']' ).appendChild( row );
+				kinds( row );
+			} else if ( rm ) {
+				rm.closest( '[data-perfguard-row]' ).remove();
+			} else {
+				return;
+			}
+			limits();
+		} );
+		form.addEventListener( 'change', function ( ev ) {
+			var row = ev.target.closest( '[data-perfguard-row]' );
+			var gone = row && q( row, '.perfguard-missing' );
+			if ( gone ) {
+				gone.remove();
+			}
+			if ( row && 'scope' === ev.target.getAttribute( 'data-f' ) ) {
+				kinds( row );
+			}
+		} );
+		var fail = function ( path ) {
+			var p = path.split( '.' );
+			var row = 'extra_rules' === p[ 0 ] && p[ 1 ] ? rows( 'rules' )[ p[ 1 ] ] : null;
+			var el = form.elements[ path ];
+			if ( 'rates' === p[ 0 ] ) {
+				row = p[ 1 ] ? Array.prototype.filter.call( rows( 'rates' ), function ( r ) {
+					return val( r, 'code' ) === p[ 1 ];
+				} )[ 0 ] : null;
+				el = row ? q( row, '[data-f=rate]' ) : q( form, '[data-perfguard-add=rates]' );
+			} else if ( row ) {
+				el = q( row, '[data-f=' + ( p[ 2 ] || 'fixed' ) + ']:not([hidden])' );
+			}
+			if ( el ) {
+				el.setAttribute( 'aria-invalid', 'true' );
+				el.focus();
+			}
+		};
 		form.addEventListener( 'submit', function ( ev ) {
 			ev.preventDefault();
-			call( 'POST', '/settings', {
-				min_margin: form.elements.min_margin.value,
-				daily: form.elements.daily.checked
-			} ).then( function ( r ) {
+			form.querySelectorAll( '[aria-invalid]' ).forEach( function ( el ) {
+				el.removeAttribute( 'aria-invalid' );
+			} );
+			var rates = {};
+			rows( 'rates' ).forEach( function ( r ) {
+				rates[ val( r, 'code' ) ] = val( r, 'rate' );
+			} );
+			var data = { min_margin: form.elements.min_margin.value, rates: rates, extra_rules: [] };
+			[ 'daily', 'ship_in', 'fees_in', 'columns' ].forEach( function ( n ) {
+				data[ n ] = form.elements[ n ].checked;
+			} );
+			rows( 'rules' ).forEach( function ( r ) {
+				var scope = val( r, 'scope' );
+				data.extra_rules.push( {
+					scope: scope,
+					id: 'all' === scope ? '' : val( r, 'id' ),
+					fixed: val( r, 'fixed' ) || '0',
+					percent: val( r, 'percent' ) || '0',
+					of: val( r, 'of' )
+				} );
+			} );
+			call( 'POST', '/settings', data ).then( function ( r ) {
 				if ( r.check_started ) {
 					return reload();
 				}
 				notice( form, 'Settings saved.', false );
 			}, function ( e ) {
 				notice( form, message( e ), true );
+				if ( e && e.data && e.data.field ) {
+					fail( e.data.field );
+				}
 			} );
 		} );
 	}

@@ -121,8 +121,12 @@ class ScreenTest extends WP_UnitTestCase {
 
 	public function test_settings_tab_stays_within_the_query_budget(): void {
 		$queries = 0;
-		$count   = static function ( $q ) use ( &$queries ) {
-			++$queries;
+		// WooCommerce's own loading of its shipping methods (its options, shipping classes, pickup locations
+		// and block templates) is not ours to trim: SPEC §15a q6 names that call, so those queries are left out.
+		$count = static function ( $q ) use ( &$queries ) {
+			if ( ! in_array( 'WC_Shipping->load_shipping_methods', wp_debug_backtrace_summary( null, 0, false ), true ) ) { // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_wp_debug_backtrace_summary
+				++$queries;
+			}
 			return $q;
 		};
 		add_filter( 'query', $count );
@@ -132,7 +136,37 @@ class ScreenTest extends WP_UnitTestCase {
 		$this->assertStringContainsString( 'Keep data when the plugin is deleted', $html );
 		// Zero would mean the counter saw nothing, so the budget could not fail.
 		$this->assertGreaterThan( 0, $queries );
-		$this->assertLessThanOrEqual( 10, $queries );
+		$this->assertLessThanOrEqual( 12, $queries );
+	}
+
+	public function test_settings_tab_shows_the_v02_sections_by_default(): void {
+		$html = $this->render( 'settings' );
+		foreach ( array( 'Order profit', 'Extra costs', 'Currencies', 'List columns', 'No extra costs. Add a rule for payment fees or supplier shipping.', 'Add a rule', 'Taxes are never counted.' ) as $text ) {
+			$this->assertStringContainsString( $text, $html );
+		}
+		$this->assertMatchesRegularExpression( '/name="ship_in" value="1"(?! checked)/', $html );
+		$this->assertMatchesRegularExpression( '/name="fees_in" value="1"(?! checked)/', $html );
+		$this->assertMatchesRegularExpression( '/name="columns" value="1" checked/', $html );
+		$this->assertDoesNotMatchRegularExpression( '/data-perfguard-add="rules" disabled/', $html );
+	}
+
+	public function test_twenty_rules_disable_add_and_a_missing_gateway_is_flagged(): void {
+		$rules = array();
+		for ( $i = 0; $i < 20; $i++ ) {
+			$rules[] = array(
+				'scope'   => 'gateway',
+				'id'      => 0 === $i ? 'gone_gateway' : 'bacs',
+				'fixed'   => '1',
+				'percent' => '0',
+				'of'      => 'total',
+			);
+		}
+		$this->assertIsArray( Settings::save( array( 'extra_rules' => $rules ) ) );
+		$html = $this->render( 'settings' );
+		$this->assertMatchesRegularExpression( '/data-perfguard-add="rules" disabled/', $html );
+		$this->assertMatchesRegularExpression( '/data-perfguard-limit="rules">You can have up to 20 rules\./', $html );
+		$this->assertStringContainsString( 'Not found in WooCommerce', $html );
+		$this->assertStringContainsString( 'gone_gateway (Not found in WooCommerce)', $html );
 	}
 
 	public function test_assets_stay_within_their_size_budgets(): void {

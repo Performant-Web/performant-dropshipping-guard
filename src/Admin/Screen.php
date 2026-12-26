@@ -122,7 +122,7 @@ final class Screen {
 		self::tabs( $tab );
 		echo '<div class="perfguard-tab">';
 		if ( 'settings' === $tab ) {
-			self::settings_tab();
+			SettingsForm::render();
 		} elseif ( 'orders' === $tab ) {
 			OrdersTable::render_tab();
 		} else {
@@ -200,23 +200,6 @@ final class Screen {
 			);
 		}
 		echo '</nav>';
-	}
-
-	/**
-	 * The Settings tab's form.
-	 */
-	private static function settings_tab(): void {
-		$settings = Settings::get();
-		echo '<form data-perfguard-settings><table class="form-table" role="presentation"><tbody>';
-		echo '<tr><th scope="row"><label for="perfguard-min-margin">' . esc_html__( 'Minimum margin (%)', 'performant-dropshipping-guard' ) . '</label></th><td>';
-		echo '<input type="number" id="perfguard-min-margin" name="min_margin" min="0" max="95" step="0.01" class="small-text" value="' . esc_attr( $settings['min_margin'] ) . '">';
-		echo '<p class="description">' . esc_html__( '0 means no minimum. Products and orders under it are listed for you to look at.', 'performant-dropshipping-guard' ) . '</p></td></tr>';
-		echo '<tr><th scope="row">' . esc_html__( 'Check all products every day', 'performant-dropshipping-guard' ) . '</th><td><label>';
-		echo '<input type="checkbox" name="daily" value="1"' . checked( $settings['daily'], true, false ) . '> ';
-		echo esc_html__( 'Check all products every day', 'performant-dropshipping-guard' ) . '</label></td></tr>';
-		echo '</tbody></table>';
-		echo '<p class="submit"><button type="submit" class="button button-primary">' . esc_html__( 'Save changes', 'performant-dropshipping-guard' ) . '</button></p>';
-		echo '</form>';
 	}
 
 	/**
