@@ -98,7 +98,7 @@ class OrderBoxTest extends WP_UnitTestCase {
 		$items[0]->save();
 		wp_delete_post( $items[1]->get_product_id(), true );
 		$html = $this->render( wc_get_order( $id ) );
-		$this->assertStringContainsString( 'Items changed since the check. Press Check again.', $html );
+		$this->assertStringContainsString( 'Items or settings changed since the check. Press Check again.', $html );
 		$this->assertStringContainsString( esc_html( $name ), $html );
 	}
 
@@ -196,6 +196,97 @@ class OrderBoxTest extends WP_UnitTestCase {
 		$ours = 0;
 		foreach ( $wpdb->queries as $q ) {
 			$this->assertDoesNotMatchRegularExpression( '/^\s*(INSERT|UPDATE|DELETE|REPLACE)/i', $q[0] );
+			if ( false !== strpos( $q[2], 'Performant\\DropshippingGuard' ) ) {
+				++$ours;
+			}
+		}
+		$this->assertLessThanOrEqual( 6, $ours );
+	}
+
+	private function v2( string $key, $value ): void {
+		$o         = (array) get_option( 'perfguard_settings', array() );
+		$o[ $key ] = $value;
+		update_option( 'perfguard_settings', $o );
+	}
+
+	private function rule( string $scope, string $id, string $fixed, string $percent ): array {
+		return compact( 'scope', 'id', 'fixed', 'percent' ) + array( 'of' => 'total' );
+	}
+
+	private function rate( string $rate ): array {
+		return array(
+			'EUR' => array(
+				'rate'  => $rate,
+				'saved' => time(),
+			),
+		);
+	}
+
+	private function checked( string $name, string $status = 'processing' ): string {
+		$id = $this->ids[ $name ];
+		$this->status( $id, $status );
+		OrderChecker::check( $id );
+		return $this->render( wc_get_order( $id ) );
+	}
+
+	public function test_extra_costs_row(): void {
+		$this->v2( 'extra_rules', array( $this->rule( 'gateway', 'bacs', '0.30', '2.9' ) ) );
+		$html = $this->checked( 'G bacs' );
+		$this->assertStringContainsString( 'Extra costs', $html );
+		$this->assertStringContainsString( '1.75', $html );
+		$this->assertStringNotContainsString( 'Extra costs', $this->checked( 'H cheque' ) );
+	}
+
+	public function test_shipping_and_fees_counted_row(): void {
+		$this->assertStringNotContainsString( 'Shipping and fees counted', $this->checked( 'K shipping and fee' ) );
+		$this->v2( 'ship_in', true );
+		$html = $this->checked( 'K shipping and fee' );
+		$this->assertStringContainsString( 'Shipping and fees counted', $html );
+		$this->assertStringContainsString( '8.00', $html );
+		$this->v2( 'fees_in', true );
+		$this->assertMatchesRegularExpression( '/Shipping and fees counted: <strong>.*3\.00/', $this->checked( 'K shipping and fee' ) );
+	}
+
+	public function test_converted_row_and_rate_change(): void {
+		$this->v2( 'rates', $this->rate( '1.45' ) );
+		$html = $this->checked( 'L EUR extras' );
+		$this->assertStringContainsString( 'Converted from EUR at 1.45, your setting', $html );
+		$this->assertStringNotContainsString( '&euro;', $html );
+		$this->assertStringNotContainsString( 'settings changed', $html );
+		$before = wc_get_order( $this->ids['L EUR extras'] )->get_meta( '_perfguard_revenue', true, 'edit' );
+		$this->v2( 'rates', $this->rate( '1.50' ) );
+		$html = $this->render( wc_get_order( $this->ids['L EUR extras'] ) );
+		$this->assertStringContainsString( 'Items or settings changed since the check. Press Check again.', $html );
+		$this->assertSame( $before, wc_get_order( $this->ids['L EUR extras'] )->get_meta( '_perfguard_revenue', true, 'edit' ) );
+	}
+
+	public function test_extra_only_fix_text(): void {
+		$this->v2( 'extra_rules', array( $this->rule( 'all', '', '6.00', '0' ) ) );
+		$html = $this->checked( 'B under min' );
+		$this->assertStringContainsString( 'Extra costs take this order below cost.', $html );
+		$this->assertStringContainsString( 'Sold below cost', $html );
+	}
+
+	public function test_query_budget_with_many_rules_and_rates(): void {
+		global $wpdb;
+		$rules = array();
+		$rates = array();
+		for ( $i = 0; $i < 20; $i++ ) {
+			$rules[] = $this->rule( 'gateway', 'gw' . $i, '0.10', '1' );
+		}
+		foreach ( array_slice( array_keys( get_woocommerce_currencies() ), 0, 20 ) as $code ) {
+			$rates[ $code ] = $this->rate( '1.10' )['EUR'];
+		}
+		$this->v2( 'extra_rules', $rules );
+		$this->v2( 'rates', $rates );
+		$id = $this->ids['G bacs'];
+		$this->status( $id, 'processing' );
+		OrderChecker::check( $id );
+		$order         = wc_get_order( $id );
+		$wpdb->queries = array();
+		$this->render( $order );
+		$ours = 0;
+		foreach ( $wpdb->queries as $q ) {
 			if ( false !== strpos( $q[2], 'Performant\\DropshippingGuard' ) ) {
 				++$ours;
 			}

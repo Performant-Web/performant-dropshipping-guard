@@ -127,7 +127,7 @@ final class OrderChecker {
 	 * @param string $currency Order currency.
 	 * @param string $store    Store currency.
 	 */
-	private static function rate( string $currency, string $store ): ?float {
+	public static function rate( string $currency, string $store ): ?float {
 		if ( $currency === $store ) {
 			return null;
 		}

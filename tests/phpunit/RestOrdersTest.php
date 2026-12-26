@@ -141,6 +141,26 @@ class RestOrdersTest extends WP_UnitTestCase {
 		$this->assertNull( $data['reviewed'] );
 	}
 
+	public function test_extra_only_fix_in_the_answer(): void {
+		$o                = (array) get_option( 'perfguard_settings', array() );
+		$o['extra_rules'] = array(
+			array(
+				'scope'   => 'all',
+				'id'      => '',
+				'fixed'   => '6.00',
+				'percent' => '0',
+				'of'      => 'total',
+			),
+		);
+		update_option( 'perfguard_settings', $o );
+		$id   = $this->to_status( 'B under min', 'processing' );
+		$data = $this->call( "/orders/$id/check" )->get_data();
+		$this->assertSame( 'below_cost', $data['status'] );
+		$this->assertSame( 'Extra costs take this order below cost.', $data['fix'] );
+		$id = $this->to_status( 'A below cost', 'processing' );
+		$this->assertStringContainsString( "supplier's price", $this->call( "/orders/$id/check" )->get_data()['fix'] );
+	}
+
 	public function test_review_flow(): void {
 		$ok = $this->to_status( 'C ok', 'processing' );
 		$this->call( "/orders/$ok/check" );

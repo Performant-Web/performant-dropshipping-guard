@@ -92,5 +92,6 @@ The plugin stores cost and margin figures about your products and orders, and th
 
 = 0.1.0 =
 * In development.
+* The order box shows extra costs, shipping and fees counted, and the rate used for an order in another currency.
 * A Margin column in WooCommerce's products and orders lists, on both order storages; it can be turned off.
 * Our meta keys are removed from WooCommerce's REST responses and webhook payloads for products, variations and orders.
