@@ -47,6 +47,8 @@ final class Plugin {
 
 		Admin\OrderBox::register();
 
+		Admin\ListColumns::register();
+
 		Status::register();
 
 		Cli::register();
