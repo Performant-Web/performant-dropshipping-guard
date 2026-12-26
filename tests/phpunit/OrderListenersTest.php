@@ -237,12 +237,34 @@ class OrderListenersTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * The failure message carries the measured count, so any failure prints it (SPEC §10: 12 or fewer).
+	 * The failure message carries the measured count, so any failure prints it (SPEC §10: 14 or fewer).
 	 *
 	 * @param string $storage Which order storage the budget ran under, for the message.
 	 */
 	private function assert_budget( string $storage ): void {
 		global $wpdb;
+		$rules = array();
+		$rates = array();
+		foreach ( array_slice( array_keys( get_woocommerce_currencies() ), 0, 20 ) as $i => $code ) {
+			$rules[]        = array(
+				'scope'   => 'gateway',
+				'id'      => 'g' . $i,
+				'fixed'   => '1.00',
+				'percent' => '1',
+				'of'      => 'total',
+			);
+			$rates[ $code ] = array(
+				'rate'  => '1.25',
+				'saved' => 1,
+			);
+		}
+		update_option(
+			\Performant\DropshippingGuard\Settings::OPTION,
+			array(
+				'extra_rules' => $rules,
+				'rates'       => $rates,
+			)
+		);
 		$order = wc_get_order( $this->ids['A below cost'] );
 		$http  = 0;
 		add_filter(
@@ -266,9 +288,9 @@ class OrderListenersTest extends WP_UnitTestCase {
 		}
 		$this->assertSame( 'below_cost', $this->meta( $this->ids['A below cost'], '_perfguard_status' ) );
 		$this->assertLessThanOrEqual(
-			12,
+			14,
 			count( $ours ),
-			sprintf( '%s: %d queries of ours, SPEC §10 allows 12', $storage, count( $ours ) )
+			sprintf( '%s: %d queries of ours, SPEC §10 allows 14', $storage, count( $ours ) )
 		);
 		$this->assertSame( 0, $http );
 	}

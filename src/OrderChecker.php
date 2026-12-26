@@ -8,6 +8,7 @@
 namespace Performant\DropshippingGuard;
 
 use Performant\DropshippingGuard\Core\Events;
+use Performant\DropshippingGuard\Rules\ExtraCosts;
 use Performant\DropshippingGuard\Rules\OrderRules;
 use WC_Order;
 use WC_Order_Item_Product;
@@ -104,13 +105,87 @@ final class OrderChecker {
 				'cost'    => Cogs::order_line_cost( $item ),
 			);
 		}
-		return array(
+		$facts = array(
 			'lines'          => $lines,
 			'order_currency' => $order->get_currency(),
 			'store_currency' => get_option( 'woocommerce_currency' ),
 			'min_margin'     => Settings::min_margin(),
 			'decimals'       => wc_get_price_decimals(),
 		);
+		$rate  = self::rate( $facts['order_currency'], (string) $facts['store_currency'] );
+		if ( null !== $rate ) {
+			$facts['rate'] = $rate;
+		}
+		$facts['extra_revenue'] = self::extra_revenue( $order );
+		$facts['extra_cost']    = self::extra_cost( $order, $facts, $rate );
+		return $facts;
+	}
+
+	/**
+	 * The rate to the store currency, only when the order's currency differs. Null means no rate.
+	 *
+	 * @param string $currency Order currency.
+	 * @param string $store    Store currency.
+	 */
+	private static function rate( string $currency, string $store ): ?float {
+		if ( $currency === $store ) {
+			return null;
+		}
+		$rate = apply_filters( 'perfguard_currency_rate', Settings::rates()[ $currency ] ?? 0.0, $currency );
+		return is_numeric( $rate ) && (float) $rate > 0 ? (float) $rate : null;
+	}
+
+	/**
+	 * Shipping and fee amounts (excluding tax) the owner counts as revenue (F8).
+	 *
+	 * @param WC_Order $order Order.
+	 * @return list<float>
+	 */
+	private static function extra_revenue( WC_Order $order ): array {
+		$out = array();
+		if ( Settings::ship_in() ) {
+			foreach ( $order->get_items( 'shipping' ) as $item ) {
+				$out[] = (float) $item->get_total(); // @phpstan-ignore method.notFound
+			}
+		}
+		if ( Settings::fees_in() ) {
+			foreach ( $order->get_items( 'fee' ) as $item ) {
+				$out[] = (float) $item->get_total(); // @phpstan-ignore method.notFound
+			}
+		}
+		return $out;
+	}
+
+	/**
+	 * The extra cost X of F7: 0 when the order is not compared.
+	 *
+	 * @param WC_Order   $order Order.
+	 * @param array      $facts Facts so far.
+	 * @phpstan-param array<string, mixed> $facts
+	 * @param float|null $rate  Rate, or null.
+	 */
+	private static function extra_cost( WC_Order $order, array $facts, ?float $rate ): float {
+		$products = OrderRules::products_revenue( $facts );
+		if ( null === $products ) {
+			return 0.0;
+		}
+		$d        = (int) $facts['decimals'];
+		$total    = (float) $order->get_total(); // @phpstan-ignore method.notFound
+		$shipping = array();
+		foreach ( $order->get_items( 'shipping' ) as $item ) {
+			$shipping[] = (string) $item->get_method_id(); // @phpstan-ignore method.notFound
+		}
+		$sum = ExtraCosts::sum(
+			Settings::extra_rules(),
+			array(
+				'gateway'  => (string) $order->get_payment_method(), // @phpstan-ignore method.notFound
+				'shipping' => $shipping,
+				'total'    => null === $rate ? $total : Money::convert( $total, $rate, $d ),
+				'products' => $products,
+			),
+			$d
+		);
+		return Money::round( (float) apply_filters( 'perfguard_extra_cost', $sum, $order ), $d );
 	}
 
 	/**

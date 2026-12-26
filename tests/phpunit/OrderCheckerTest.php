@@ -9,6 +9,7 @@ namespace Performant\DropshippingGuard\Tests;
 
 use Automattic\WooCommerce\Internal\Features\FeaturesController;
 use Performant\DropshippingGuard\OrderChecker;
+use Performant\DropshippingGuard\Settings;
 use WP_UnitTestCase;
 
 /**
@@ -209,5 +210,129 @@ class OrderCheckerTest extends WP_UnitTestCase {
 			update_option( 'woocommerce_custom_orders_table_enabled', 'no' );
 			update_option( 'woocommerce_custom_orders_table_data_sync_enabled', 'no' );
 		}
+	}
+
+	private function rule( string $scope, string $id, string $fixed, string $percent, string $of = 'total' ): void {
+		$rules   = Settings::extra_rules();
+		$rules[] = compact( 'scope', 'id', 'fixed', 'percent', 'of' );
+		$this->v2( 'extra_rules', $rules );
+	}
+
+	private function v2( string $key, $value ): void {
+		$o         = (array) get_option( 'perfguard_settings', array() );
+		$o[ $key ] = $value;
+		update_option( 'perfguard_settings', $o );
+	}
+
+	public function test_gateway_rule_adds_to_cost(): void {
+		$this->rule( 'gateway', 'bacs', '0.30', '2.9' );
+		OrderChecker::check( $this->ids['G bacs'] );
+		$id = $this->ids['G bacs'];
+		$this->assertSame( '31.75', $this->meta( $id, '_perfguard_cost' ) );
+		$this->assertSame( '18.25', $this->meta( $id, '_perfguard_margin' ) );
+		$this->assertSame( '36.50', $this->meta( $id, '_perfguard_margin_pct' ) );
+		OrderChecker::check( $this->ids['H cheque'] );
+		$this->assertSame( '30.00', $this->meta( $this->ids['H cheque'], '_perfguard_cost' ) );
+	}
+
+	public function test_shipping_rule_hits_only_its_method(): void {
+		$this->rule( 'shipping', 'flat_rate', '2.00', '0' );
+		OrderChecker::check( $this->ids['I flat_rate'] );
+		OrderChecker::check( $this->ids['J local_pickup'] );
+		$this->assertSame( '32.00', $this->meta( $this->ids['I flat_rate'], '_perfguard_cost' ) );
+		$this->assertSame( '30.00', $this->meta( $this->ids['J local_pickup'], '_perfguard_cost' ) );
+	}
+
+	public function test_every_order_rule_can_take_an_order_below_cost_or_to_no_cost(): void {
+		$this->rule( 'all', '', '4.00', '0' );
+		$id = $this->ids['C ok'];
+		$this->set_cost( $id, 17.0 );
+		$order = wc_get_order( $id );
+		$item  = array_values( $order->get_items() )[0];
+		$item->set_total( '20.00' );
+		$item->save();
+		$order->set_total( '20.00' );
+		$order->save();
+		OrderChecker::check( $id );
+		$this->assertSame( 'below_cost', $this->meta( $id, '_perfguard_status' ) );
+		$this->set_cost( $id, 0.0 );
+		OrderChecker::check( $id );
+		$this->assertSame( 'no_cost', $this->meta( $id, '_perfguard_status' ) );
+		$this->assertFalse( wc_get_order( $id )->meta_exists( '_perfguard_cost' ) );
+	}
+
+	public function test_saving_rules_later_changes_nothing_stored(): void {
+		$id = $this->ids['G bacs'];
+		OrderChecker::check( $id );
+		$this->rule( 'all', '', '4.00', '0' );
+		$this->assertSame( '30.00', $this->meta( $id, '_perfguard_cost' ) );
+		OrderChecker::check( $id );
+		$this->assertSame( '34.00', $this->meta( $id, '_perfguard_cost' ) );
+	}
+
+	public function test_shipping_and_fee_switches(): void {
+		$id = $this->ids['K shipping and fee'];
+		$this->v2( 'ship_in', true );
+		$this->v2( 'fees_in', false );
+		OrderChecker::check( $id );
+		$this->assertSame( '58.00', $this->meta( $id, '_perfguard_revenue' ) );
+		$this->v2( 'fees_in', true );
+		OrderChecker::check( $id );
+		$this->assertSame( '53.00', $this->meta( $id, '_perfguard_revenue' ) );
+		$this->v2( 'ship_in', false );
+		$this->v2( 'fees_in', false );
+		OrderChecker::check( $id );
+		$this->assertSame( '50.00', $this->meta( $id, '_perfguard_revenue' ) );
+	}
+
+	public function test_rates(): void {
+		$id = $this->ids['L EUR extras'];
+		$this->v2( 'ship_in', true );
+		OrderChecker::check( $id );
+		$this->assertSame( 'other_currency', $this->meta( $id, '_perfguard_status' ) );
+		$this->v2(
+			'rates',
+			array(
+				'EUR' => array(
+					'rate'  => '1.45',
+					'saved' => 1,
+				),
+			)
+		);
+		OrderChecker::check( $id );
+		$this->assertSame( '58.00', $this->meta( $id, '_perfguard_revenue' ) );
+		$this->assertNotSame( 'other_currency', $this->meta( $id, '_perfguard_status' ) );
+		$this->v2( 'rates', array() );
+		add_filter( 'perfguard_currency_rate', static fn( $r, $c ) => 'EUR' === $c ? 1.45 : $r, 10, 2 );
+		OrderChecker::check( $id );
+		$this->assertSame( '58.00', $this->meta( $id, '_perfguard_revenue' ) );
+		remove_all_filters( 'perfguard_currency_rate' );
+		OrderChecker::check( $this->ids['M GBP'] );
+		$this->assertSame( 'other_currency', $this->meta( $this->ids['M GBP'], '_perfguard_status' ) );
+	}
+
+	public function test_extra_cost_filter_and_leftovers(): void {
+		$requests = 0;
+		add_filter(
+			'pre_http_request',
+			static function ( $r ) use ( &$requests ) {
+				++$requests;
+				return $r;
+			}
+		);
+		add_filter( 'perfguard_extra_cost', static fn( $x ) => $x + 1.0 );
+		$id = $this->ids['G bacs'];
+		OrderChecker::check( $id );
+		remove_all_filters( 'perfguard_extra_cost' );
+		$this->assertSame( '31.00', $this->meta( $id, '_perfguard_cost' ) );
+		$keys = array();
+		foreach ( wc_get_order( $id )->get_meta_data() as $m ) {
+			if ( 0 === strpos( $m->key, '_perfguard_' ) && '_perfguard_lab_order' !== $m->key ) {
+				$keys[] = $m->key;
+			}
+		}
+		sort( $keys );
+		$this->assertSame( array( '_perfguard_checked', '_perfguard_cost', '_perfguard_margin', '_perfguard_margin_pct', '_perfguard_revenue', '_perfguard_status' ), $keys );
+		$this->assertSame( 0, $requests );
 	}
 }
