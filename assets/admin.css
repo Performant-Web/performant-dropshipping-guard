@@ -11,3 +11,4 @@
 .wp-list-table td[data-colname]:not(.column-order):not(.column-product)::before{content:attr(data-colname) ": ";font-weight:600}
 .wp-list-table td.column-date{white-space:normal;word-break:normal;overflow-wrap:normal}
 }
+.perfguard-row{margin:.5em 0}.perfguard-row>*{margin-right:.5em}.perfguard-missing{color:#b32d2e}

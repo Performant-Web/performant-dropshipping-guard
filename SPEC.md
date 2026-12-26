@@ -475,7 +475,7 @@ Queries: the Products tab and the header's product counts use `WP_Query` on post
 
 ## 9a. Design, v0.2
 
-- **Components added (3, one job each; v0.1 has 18, so 21):** `Rules\ExtraCosts` (F7: the rules and an order's figures in, the extra cost out), `Admin\ListColumns` (F10: both columns, the sort clause and the setting), `Admin\AnalyticsReport` (F11: the report's registration, its script and its data). Extended without a new class: `Money` (conversion at a rate), `Rules\OrderRules` (the v0.2 rows of F3), `OrderChecker` (R, C′ and conversion), `Settings` (the new keys and their validation), `Admin\Screen` (the new Settings sections), `Admin\OrderBox` (the extra rows), `Rest` (`GET /report`, the settings validation), `Status` (the new settings in diagnostics).
+- **Components added (4, one job each; v0.1 has 18, so 22):** `Rules\ExtraCosts` (F7: the rules and an order's figures in, the extra cost out), `Admin\ListColumns` (F10: both columns, the sort clause and the setting), `Admin\AnalyticsReport` (F11: the report's registration, its script and its data), `Admin\SettingsForm` (the Settings tab's form: the v0.1 rows and the F7 to F10 sections; split from `Screen` to keep it under the file-size rule). Extended without a new class: `Money` (conversion at a rate), `Rules\OrderRules` (the v0.2 rows of F3), `OrderChecker` (R, C′ and conversion), `Settings` (the new keys and their validation), `Admin\Screen` (the shell and tabs), `Admin\SettingsForm` (the Settings tab's form, with the new sections), `Admin\OrderBox` (the extra rows), `Rest` (`GET /report`, the settings validation), `Status` (the new settings in diagnostics).
 - **CORE:** no addition.
 - **Data, v0.2.** No table and no new meta key. New keys in the existing option `perfguard_settings` (autoload off), so nothing changes in uninstall (§14):
 
@@ -609,7 +609,7 @@ Edge cases to test, each with its expected result: a percentage rule on an order
 
 ## 15a. Open questions, v0.2
 
-6. **The hook names for a column in the HPOS orders list and in the posts-storage orders list, and for a sortable column and the sort query of the products list; and the ids of WooCommerce's payment gateways and shipping methods for the Settings tab's lists.** To be read from WooCommerce's source in milestone 7; answered here when it is done.
+6. **The hook names for a column in the HPOS orders list and in the posts-storage orders list, and for a sortable column and the sort query of the products list; and the ids of WooCommerce's payment gateways and shipping methods for the Settings tab's lists.** The Settings tab's lists (answered, read from WooCommerce's source): payment gateways from `WC()->payment_gateways()->payment_gateways()` (every registered gateway, enabled or not, keyed by id) and shipping methods from `WC()->shipping()->get_shipping_methods()` (keyed by method id). The column hook names stay to be read in milestone 7.
 7. **How a report is added to WooCommerce's Analytics (the script handles it depends on, and how a report receives the date range), and that this needs no dependency beyond `@wordpress/scripts`.** To be read from WooCommerce's source in milestone 8. If it needs more, F11 stops and the lead is asked.
 
 ## 16. Sources
