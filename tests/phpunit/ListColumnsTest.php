@@ -179,13 +179,36 @@ class ListColumnsTest extends WP_UnitTestCase {
 		$wpdb->query( "DELETE FROM {$wpdb->posts} WHERE post_name LIKE 'bulk-%'" ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
 	}
 
+	public function test_hooking_reads_no_option(): void {
+		$reads = 0;
+		$count = static function ( $value ) use ( &$reads ) {
+			++$reads;
+			return $value;
+		};
+		add_filter( 'pre_option_' . Settings::OPTION, $count );
+		ListColumns::hook();
+		remove_filter( 'pre_option_' . Settings::OPTION, $count );
+		$this->assertSame( 0, $reads, 'hook() runs on every admin request and must not read our option (SPEC §10)' );
+	}
+
 	public function test_columns_off_or_without_the_capability_hooks_nothing(): void {
+		// The setting is read when a list asks for its columns, not on every admin request (SPEC §10: +0 queries on other screens).
 		Settings::save( array( 'columns' => false ) );
 		ListColumns::hook();
-		$this->assertFalse( has_filter( 'manage_edit-product_columns' ) );
-		$this->assertFalse( has_filter( 'manage_edit-shop_order_columns' ) );
-		$this->assertFalse( has_filter( 'manage_woocommerce_page_wc-orders_columns' ) );
+		$base = array(
+			'name'        => 'Name',
+			'price'       => 'Price',
+			'order_total' => 'Total',
+		);
+		$this->assertSame( $base, apply_filters( 'manage_edit-product_columns', $base ) );
+		$this->assertSame( $base, apply_filters( 'manage_edit-shop_order_columns', $base ) );
+		$this->assertSame( $base, apply_filters( 'manage_woocommerce_page_wc-orders_columns', $base ) );
+		$this->assertSame( array(), apply_filters( 'manage_edit-product_sortable_columns', array() ) );
 		Settings::save( array( 'columns' => true ) );
+		remove_all_filters( 'manage_edit-product_columns' );
+		remove_all_filters( 'manage_edit-shop_order_columns' );
+		remove_all_filters( 'manage_woocommerce_page_wc-orders_columns' );
+		remove_all_filters( 'manage_edit-product_sortable_columns' );
 
 		$caps = array(
 			'read'             => true,

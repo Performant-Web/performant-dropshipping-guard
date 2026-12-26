@@ -44,10 +44,12 @@ final class ListColumns {
 	}
 
 	/**
-	 * Add the filters when the column is wanted.
+	 * Add the filters when the user has the capability. The setting is not read here: this runs on every
+	 * admin request and our option is not autoloaded, so reading it would add a query to screens that
+	 * are not lists (SPEC §10). Each filter below reads it when a list asks for its columns.
 	 */
 	public static function hook(): void {
-		if ( ! Settings::columns() || ! current_user_can( Rest::capability() ) ) {
+		if ( ! current_user_can( Rest::capability() ) ) {
 			return;
 		}
 		add_filter( 'manage_edit-product_columns', array( self::class, 'product_columns' ) );
@@ -69,7 +71,7 @@ final class ListColumns {
 	 * @return array<string,string>
 	 */
 	public static function product_columns( $columns ): array {
-		return self::insert_after( (array) $columns, 'price' );
+		return Settings::columns() ? self::insert_after( (array) $columns, 'price' ) : (array) $columns;
 	}
 
 	/**
@@ -79,7 +81,7 @@ final class ListColumns {
 	 * @return array<string,string>
 	 */
 	public static function order_columns( $columns ): array {
-		return self::insert_after( (array) $columns, 'order_total' );
+		return Settings::columns() ? self::insert_after( (array) $columns, 'order_total' ) : (array) $columns;
 	}
 
 	/**
@@ -112,7 +114,10 @@ final class ListColumns {
 	 * @return array<string,mixed>
 	 */
 	public static function sortable( $columns ): array {
-		$columns                 = (array) $columns;
+		$columns = (array) $columns;
+		if ( ! Settings::columns() ) {
+			return $columns;
+		}
 		$columns[ self::COLUMN ] = array( self::COLUMN, false );
 		return $columns;
 	}
@@ -123,7 +128,7 @@ final class ListColumns {
 	 * @param WP_Query $query The query.
 	 */
 	public static function pre_get_posts( $query ): void {
-		if ( ! $query->is_main_query() || 'product' !== $query->get( 'post_type' ) || self::COLUMN !== $query->get( 'orderby' ) ) {
+		if ( ! $query->is_main_query() || 'product' !== $query->get( 'post_type' ) || self::COLUMN !== $query->get( 'orderby' ) || ! Settings::columns() ) {
 			return;
 		}
 		$query->set( self::QUERY, 'desc' === strtolower( (string) $query->get( 'order' ) ) ? 'DESC' : 'ASC' );
