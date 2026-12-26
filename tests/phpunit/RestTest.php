@@ -100,6 +100,32 @@ class RestTest extends WP_UnitTestCase {
 		}
 	}
 
+	public function test_valid_rules_save_without_a_check(): void {
+		$rule = array(
+			'scope'   => 'gateway',
+			'id'      => 'stripe',
+			'percent' => '2.9',
+		);
+		$res  = $this->call( 'POST', '/settings', array( 'extra_rules' => array( $rule ) ) );
+		$this->assertSame( 200, $res->get_status() );
+		$this->assertSame( array( 'extra_rules' ), $res->get_data()['changed'] );
+		$this->assertFalse( $res->get_data()['check_started'] );
+		$this->assertNull( CheckJob::progress() );
+		$this->assertCount( 1, $res->get_data()['settings']['extra_rules'] );
+	}
+
+	public function test_invalid_rule_names_its_path(): void {
+		$ok   = array(
+			'scope'   => 'all',
+			'percent' => '1',
+		);
+		$rows = array( $ok, $ok, $ok, array_merge( $ok, array( 'percent' => '100.01' ) ) );
+		$res  = $this->call( 'POST', '/settings', array( 'extra_rules' => $rows ) );
+		$this->assertSame( 400, $res->get_status() );
+		$this->assertSame( 'extra_rules.3.percent', $res->get_data()['data']['field'] );
+		$this->assertFalse( get_option( Settings::OPTION ) );
+	}
+
 	public function test_margin_change_starts_a_check_and_same_value_does_not(): void {
 		$res  = $this->call( 'POST', '/settings', array( 'min_margin' => '20' ) );
 		$data = $res->get_data();

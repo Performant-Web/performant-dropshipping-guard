@@ -306,7 +306,7 @@ final class Rest {
 	 * @return WP_REST_Response|WP_Error
 	 */
 	public static function save_settings( WP_REST_Request $request ) {
-		$input = array_intersect_key( (array) $request->get_json_params() + (array) $request->get_body_params() + (array) $request->get_query_params(), array_flip( array( 'min_margin', 'daily', 'keep_data' ) ) );
+		$input = array_intersect_key( (array) $request->get_json_params() + (array) $request->get_body_params() + (array) $request->get_query_params(), array_flip( array( 'min_margin', 'daily', 'keep_data', 'ship_in', 'fees_in', 'columns', 'extra_rules', 'rates' ) ) );
 		$saved = Settings::save( $input );
 		if ( is_wp_error( $saved ) ) {
 			return $saved;
@@ -317,7 +317,7 @@ final class Rest {
 		}
 		return new WP_REST_Response(
 			array(
-				'settings'      => Settings::get(),
+				'settings'      => Settings::all(),
 				'keep_data'     => Settings::keep_data(),
 				'changed'       => $saved,
 				'check_started' => $started,
