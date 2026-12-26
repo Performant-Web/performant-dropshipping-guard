@@ -10,6 +10,11 @@ type Entry = { key: string; label: string };
 
 const OURS: Entry[] = [
 	{ key: 'admin.php?page=wc-admin → admin.php?page=performant-dropshipping-guard', label: 'Dropshipping Guard' },
+	// F11 (#153, SPEC §9 and §15a q7): the Margin report under WooCommerce's Analytics.
+	{
+		key: 'admin.php?page=wc-admin&path=/analytics/overview → admin.php?page=wc-admin&path=/analytics/perfguard-margin',
+		label: 'Margin',
+	},
 ];
 
 async function menuSnapshot( page: Page ): Promise< Entry[] > {

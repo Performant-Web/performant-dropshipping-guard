@@ -16,6 +16,8 @@ const REST: string[] = [
 	'/performant-guard/v1/orders/(?P<id>\\d+)/check',
 	'/performant-guard/v1/orders/(?P<id>\\d+)/review',
 	'/performant-guard/v1/status',
+	// GET /report (F11, #151): its refusals (logged out, subscriber) are in RestReportTest.
+	'/performant-guard/v1/report',
 	'/performant-guard/v1/settings',
 ];
 const AJAX: string[] = [];
