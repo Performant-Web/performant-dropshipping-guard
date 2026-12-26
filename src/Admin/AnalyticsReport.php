@@ -10,6 +10,7 @@ namespace Performant\DropshippingGuard\Admin;
 use DateTimeImmutable;
 use Performant\DropshippingGuard\Cogs;
 use Performant\DropshippingGuard\Money;
+use Performant\DropshippingGuard\Rest;
 use WC_Order;
 use WP_Error;
 use WP_REST_Request;
@@ -23,6 +24,71 @@ final class AnalyticsReport {
 	public const MAX_DAYS = 92;
 
 	public const MAX_ORDERS = 5000;
+
+	public const REPORT = 'perfguard-margin';
+
+	private const SCREEN = 'woocommerce_page_wc-admin';
+
+	/**
+	 * Hook the report's menu item and script (admin only).
+	 */
+	public static function register(): void {
+		if ( ! is_admin() ) {
+			return;
+		}
+		add_filter( 'woocommerce_analytics_report_menu_items', array( self::class, 'menu_items' ) );
+		add_action( 'admin_enqueue_scripts', array( self::class, 'enqueue' ) );
+	}
+
+	/**
+	 * Whether the report is offered: WooCommerce's Analytics is on and the user has the capability.
+	 */
+	private static function available(): bool {
+		return 'yes' === get_option( 'woocommerce_analytics_enabled', 'yes' ) && current_user_can( Rest::capability() );
+	}
+
+	/**
+	 * Add the Margin item to the Analytics menu.
+	 *
+	 * @param mixed $items Report items.
+	 * @return mixed
+	 */
+	public static function menu_items( $items ) {
+		if ( ! is_array( $items ) || ! self::available() ) {
+			return $items;
+		}
+		$items[] = array(
+			'id'     => 'perfguard-analytics-margin',
+			'title'  => __( 'Margin', 'performant-dropshipping-guard' ),
+			'parent' => 'woocommerce-analytics',
+			'path'   => '/analytics/' . self::REPORT,
+		);
+		return $items;
+	}
+
+	/**
+	 * Load the report's script on WooCommerce's Analytics screen only.
+	 *
+	 * @param string $hook_suffix The current admin screen's hook suffix.
+	 */
+	public static function enqueue( string $hook_suffix ): void {
+		if ( self::SCREEN !== $hook_suffix || ! self::available() ) {
+			return;
+		}
+		$deps = array( 'wp-hooks', 'wp-element', 'wp-i18n', 'wp-api-fetch', 'wc-components', 'wc-date' );
+		wp_enqueue_script( 'perfguard-analytics', plugins_url( 'assets/analytics.js', PERFGUARD_FILE ), $deps, PERFGUARD_VERSION, true );
+		wp_set_script_translations( 'perfguard-analytics', 'performant-dropshipping-guard' );
+		wp_add_inline_script(
+			'perfguard-analytics',
+			'window.perfguardAnalytics = ' . wp_json_encode(
+				array(
+					'report' => self::REPORT,
+					'path'   => '/' . Rest::NAMESPACE . '/report',
+				)
+			) . ';',
+			'before'
+		);
+	}
 
 	/**
 	 * GET /report.

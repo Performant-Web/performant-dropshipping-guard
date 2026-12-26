@@ -49,6 +49,8 @@ final class Plugin {
 
 		Admin\ListColumns::register();
 
+		Admin\AnalyticsReport::register();
+
 		Status::register();
 
 		Cli::register();
