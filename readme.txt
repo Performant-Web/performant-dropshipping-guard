@@ -17,6 +17,9 @@ Performant Dropshipping Guard is for a dropshipping store that keeps its costs i
 
 * Every published simple product and variation: priced below cost, a scheduled sale below cost, under your minimum margin, or no cost entered.
 * Every order when it becomes Processing, On hold or Completed: sold below cost, under your minimum margin, or no cost recorded.
+* Extra costs you write, up to 20 rules: a fixed amount, a percentage or both, for every order, for a payment gateway or for a shipping method. They are taken off each order's margin.
+* Shipping and fees charged to the customer, counted as revenue only when you switch on "Count shipping charged as revenue" or "Count fees charged as revenue". Both are off by default.
+* Orders in another currency, checked at a rate you type for each currency (up to 20). No rate is fetched.
 
 **Where you see it**
 
@@ -53,7 +56,11 @@ Its cost is 0 or empty. A missing cost is never treated as zero, so the product 
 
 = How is the margin worked out? =
 
-For a product: the price excluding tax at your store's base address, and the margin as a percentage of that price. For an order: the product lines excluding tax, after discounts. Shipping and fees are not counted.
+For a product: the price excluding tax at your store's base address, and the margin as a percentage of that price. For an order: the product lines excluding tax, after discounts; shipping and fees charged are counted only when their switch is on ("Count shipping charged as revenue" and "Count fees charged as revenue", both off by default); your extra-cost rules are subtracted; an order in another currency is converted at the rate you set, and without a rate it is not checked.
+
+= Does it fetch exchange rates? =
+
+No. You type each rate in WooCommerce → Dropshipping Guard → Settings, in the Currencies section, and the plugin makes no outside request.
 
 = Are orders placed before I installed it checked? =
 
@@ -75,6 +82,8 @@ Filters:
 * `perfguard_product_cost( float $cost, WC_Product $item )`: the cost used for a product or variation. Default: WooCommerce's cost of goods.
 * `perfguard_order_line_cost( float $cost, WC_Order_Item_Product $item )`: the cost used for an order line. Default: the cost WooCommerce recorded with the order.
 * `perfguard_check_statuses( array $statuses )`: the order statuses that start a check. Default: `processing`, `on-hold`, `completed`.
+* `perfguard_extra_cost( float $extra, WC_Order $order )`: the extra cost of an order, after your rules and before rounding.
+* `perfguard_currency_rate( float $rate, string $currency )`: the rate for an order's currency, so your own code can supply one. Default: the rate you typed.
 
 Actions:
 
