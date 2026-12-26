@@ -30,11 +30,50 @@ class ReadmeTest extends WP_UnitTestCase {
 		$this->assertStringContainsString( 'This plugin does not connect to any outside service.', $this->section( 'External services' ) );
 	}
 
+	/**
+	 * The developer hooks, read from the code so a new one cannot miss the FAQ.
+	 *
+	 * @return string[]
+	 */
+	private function hooks_in_code(): array {
+		$src   = dirname( __DIR__, 2 ) . '/src';
+		$files = new \RecursiveIteratorIterator( new \RecursiveDirectoryIterator( $src ) );
+		$hooks = array();
+		foreach ( $files as $file ) {
+			if ( 'php' !== $file->getExtension() ) {
+				continue;
+			}
+			$code = file_get_contents( $file->getPathname() ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- A local file.
+			preg_match_all( "/(?:apply_filters|do_action)\(\s*'(perfguard_[a-z_]+)'/", (string) $code, $m );
+			$hooks = array_merge( $hooks, $m[1] );
+		}
+		// SPEC §9a lists no 'perfguard_loaded' for developers; it is an internal signal.
+		$hooks = array_values( array_diff( array_unique( $hooks ), array( 'perfguard_loaded' ) ) );
+		sort( $hooks );
+		return $hooks;
+	}
+
 	public function test_faq_lists_every_hook(): void {
-		$faq = $this->section( 'Frequently Asked Questions' );
-		foreach ( array( 'perfguard_capability', 'perfguard_product_cost', 'perfguard_order_line_cost', 'perfguard_check_statuses', 'perfguard_product_checked', 'perfguard_order_flagged' ) as $hook ) {
+		$faq   = $this->section( 'Frequently Asked Questions' );
+		$hooks = $this->hooks_in_code();
+		$this->assertGreaterThanOrEqual( 8, count( $hooks ), 'The scan found too few hooks.' );
+		foreach ( $hooks as $hook ) {
 			$this->assertStringContainsString( $hook, $faq, "$hook is not in the FAQ." );
 		}
+	}
+
+	public function test_faq_names_both_profit_switches(): void {
+		$faq = $this->section( 'Frequently Asked Questions' );
+		$this->assertStringContainsString( 'Count shipping charged as revenue', $faq );
+		$this->assertStringContainsString( 'Count fees charged as revenue', $faq );
+	}
+
+	public function test_faq_no_longer_says_shipping_and_fees_are_not_counted(): void {
+		$this->assertStringNotContainsString( 'Shipping and fees are not counted', $this->readme() );
+	}
+
+	public function test_faq_says_no_exchange_rate_is_fetched(): void {
+		$this->assertStringContainsString( 'Does it fetch exchange rates?', $this->section( 'Frequently Asked Questions' ) );
 	}
 
 	public function test_faq_quotes_the_cogs_off_message(): void {
