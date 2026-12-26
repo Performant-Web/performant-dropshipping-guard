@@ -4,17 +4,25 @@ import { testsCli } from './utils/debug-log';
 const SEED = 'wp eval-file wp-content/plugins/performant-dropshipping-guard/tests/fixtures/guard/seed.php';
 const ORDER = 'wp eval-file wp-content/plugins/performant-dropshipping-guard/tests/fixtures/guard/order-box.php';
 
-function day( offset: number ): string {
-	const d = new Date( Date.now() + offset * 86_400_000 );
+/** The seeded order's own creation day (site time): the range is built from it, never from the real clock. */
+function orderDay( id: string ): string {
+	expect( id ).toMatch( /^\d+$/ );
+	return testsCli( `wp eval 'echo wc_get_order( ${ id } )->get_date_created()->date( "Y-m-d" );'` ).trim();
+}
+
+function shift( date: string, days: number ): string {
+	const d = new Date( `${ date }T00:00:00Z` );
+	d.setUTCDate( d.getUTCDate() + days );
 	return d.toISOString().slice( 0, 10 );
 }
 
 test.describe( 'Analytics margin report', () => {
 	test.describe.configure( { timeout: 180_000 } );
+	let id = '';
 
 	test.beforeAll( () => {
 		testsCli( `${ SEED } up` );
-		testsCli( `${ ORDER } up` );
+		id = testsCli( `${ ORDER } up` ).trim();
 	} );
 
 	test.afterAll( () => {
@@ -28,8 +36,9 @@ test.describe( 'Analytics margin report', () => {
 	}
 
 	test( 'shows the route figures for a range with checked orders, and none for an empty one', async ( { page, requestUtils } ) => {
-		const after = day( -2 );
-		const before = day( 1 );
+		const created = orderDay( id );
+		const after = shift( created, -1 );
+		const before = shift( created, 1 );
 		const report = await requestUtils.rest( { path: '/performant-guard/v1/report', params: { after, before } } );
 		expect( report.totals.checked ).toBeGreaterThan( 0 );
 
