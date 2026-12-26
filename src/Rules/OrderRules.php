@@ -20,6 +20,9 @@ final class OrderRules {
 
 	private const KEYS = array( 'lines', 'order_currency', 'store_currency', 'min_margin', 'decimals' );
 
+	/** The keys products_revenue() reads: the same facts as evaluate(), without the margin floor. */
+	private const REVENUE_KEYS = array( 'lines', 'order_currency', 'store_currency', 'decimals' );
+
 	/**
 	 * Evaluate one order.
 	 *
@@ -29,11 +32,7 @@ final class OrderRules {
 	 * @throws InvalidArgumentException When a key is missing.
 	 */
 	public static function evaluate( array $in ): array {
-		foreach ( self::KEYS as $key ) {
-			if ( ! array_key_exists( $key, $in ) ) {
-				throw new InvalidArgumentException( esc_html( "Missing input key: $key" ) );
-			}
-		}
+		self::require_keys( $in, self::KEYS );
 		$d    = (int) $in['decimals'];
 		$rate = self::rate( $in );
 		$out  = array(
@@ -79,12 +78,29 @@ final class OrderRules {
 	 * @return float|null Null when the order is in another currency without a rate, or no line has cost.
 	 */
 	public static function products_revenue( array $in ): ?float {
+		self::require_keys( $in, self::REVENUE_KEYS );
 		$rate = self::rate( $in );
 		if ( $in['order_currency'] !== $in['store_currency'] && null === $rate ) {
 			return null;
 		}
 		$sums = self::sum_lines( (array) $in['lines'], (int) $in['decimals'], $rate );
 		return $sums['has_cost'] ? $sums['revenue'] : null;
+	}
+
+	/**
+	 * Throws when a required key is missing, so a caller gets one message whichever entry point it uses.
+	 *
+	 * @param array         $in   Facts.
+	 * @phpstan-param array<string, mixed> $in
+	 * @param array<string> $keys Keys that must be present.
+	 * @throws InvalidArgumentException When a key is missing.
+	 */
+	private static function require_keys( array $in, array $keys ): void {
+		foreach ( $keys as $key ) {
+			if ( ! array_key_exists( $key, $in ) ) {
+				throw new InvalidArgumentException( esc_html( "Missing input key: $key" ) );
+			}
+		}
 	}
 
 	/**

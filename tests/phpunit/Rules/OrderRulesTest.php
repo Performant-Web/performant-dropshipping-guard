@@ -156,6 +156,34 @@ class OrderRulesTest extends WP_UnitTestCase {
 	}
 
 	/**
+	 * Each key products_revenue() reads is required, as evaluate() requires it.
+	 *
+	 * @return array<string, array{0: string}>
+	 */
+	public function products_revenue_keys(): array {
+		return array(
+			'lines'          => array( 'lines' ),
+			'order_currency' => array( 'order_currency' ),
+			'store_currency' => array( 'store_currency' ),
+			'decimals'       => array( 'decimals' ),
+		);
+	}
+
+	/**
+	 * A missing input key throws in products_revenue() too, with evaluate()'s message.
+	 *
+	 * @dataProvider products_revenue_keys
+	 * @param string $key Key to omit.
+	 */
+	public function test_products_revenue_missing_key_throws( string $key ): void {
+		$in = $this->in( array( 'lines' => array( $this->line( 1, 50.0, 30.0 ) ) ) );
+		unset( $in[ $key ] );
+		$this->expectException( InvalidArgumentException::class );
+		$this->expectExceptionMessage( "Missing input key: $key" );
+		OrderRules::products_revenue( $in );
+	}
+
+	/**
 	 * Fix texts for the result table.
 	 */
 	public function test_fix_texts(): void {
