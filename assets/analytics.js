@@ -69,11 +69,20 @@
 			[ __( 'Margin', TEXT ), amount( t.margin, cur ) ],
 			[ __( 'Margin %', TEXT ), percent( t.margin_pct ) ]
 		];
-		return el( C.SummaryList, null, function () {
-			return items.map( function ( i ) {
-				return el( C.SummaryNumber, { key: i[ 0 ], label: i[ 0 ], value: i[ 1 ] } );
-			} );
-		} );
+		// WooCommerce's SummaryList is a role="menu" of chart switchers; these figures switch nothing, and a
+		// menu without menuitems is an axe violation. A plain list, in the admin's own text colours.
+		return el(
+			'ul',
+			{ className: 'perfguard-summary', style: { display: 'flex', flexWrap: 'wrap', gap: '16px', listStyle: 'none', margin: '0 0 24px', padding: 0 } },
+			items.map( function ( i ) {
+				return el(
+					'li',
+					{ key: i[ 0 ], style: { margin: 0, padding: '12px 16px', background: '#fff', border: '1px solid #dcdcde', minWidth: '140px' } },
+					el( 'span', { style: { display: 'block' } }, i[ 0 ] ),
+					el( 'strong', { style: { display: 'block', fontSize: '20px', marginTop: '4px' } }, i[ 1 ] )
+				);
+			} )
+		);
 	}
 
 	function table( data ) {
