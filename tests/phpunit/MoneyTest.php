@@ -110,4 +110,10 @@ class MoneyTest extends WP_UnitTestCase {
 		$this->expectException( InvalidArgumentException::class );
 		Money::suggested( 10, 96, true, true, $this->hst(), 2 );
 	}
+
+	public function test_convert() {
+		$this->assertSame( 58.0, Money::convert( 40.0, 1.45, 2 ) );
+		$this->assertSame( 0.01, Money::convert( 0.01, 1.234567, 2 ) );
+		$this->assertSame( 0.13, Money::convert( 0.1, 1.25, 2 ) );
+	}
 }

@@ -161,7 +161,7 @@ class OrderRulesTest extends WP_UnitTestCase {
 	public function test_fix_texts(): void {
 		$in    = $this->in_eur();
 		$other = OrderRules::evaluate( $in );
-		$this->assertSame( 'Costs are in CAD; this order is in EUR.', OrderRules::fix( $other, 20.0, 'EUR', 'CAD' ) );
+		$this->assertSame( 'Costs are in CAD; this order is in EUR. Add a rate for EUR in Settings, then press Check again.', OrderRules::fix( $other, 20.0, 'EUR', 'CAD' ) );
 
 		$under = OrderRules::evaluate( $this->in( array( 'lines' => array( $this->line( 1, 50.0, 45.0 ) ) ) ) );
 		$this->assertSame( 'Margin 10.00%, under your 20.00% minimum.', OrderRules::fix( $under, 20.0, 'CAD', 'CAD' ) );
@@ -188,5 +188,57 @@ class OrderRulesTest extends WP_UnitTestCase {
 		$this->assertFalse( OrderRules::is_flagged( 'ok' ) );
 		$this->assertFalse( OrderRules::is_flagged( 'no_cost' ) );
 		$this->assertFalse( OrderRules::is_flagged( null ) );
+	}
+
+	public function test_rate_converts_line_revenue_not_cost(): void {
+		$base = array(
+			'lines'          => array( $this->line( 1, 40.0, 50.0 ) ),
+			'order_currency' => 'EUR',
+		);
+		$in   = $this->in( $base + array( 'rate' => 1.45 ) );
+		$out  = OrderRules::evaluate( $in );
+		$this->assertSame( 58.0, $out['revenue'] );
+		$this->assertSame( 58.0, $out['lines'][0]['revenue'] );
+		$this->assertSame( 'under_min', $out['status'] );
+		$this->assertSame( 'ok', OrderRules::evaluate( array( 'min_margin' => 0.0 ) + $in )['status'] );
+		$this->assertSame( 58.0, OrderRules::products_revenue( $in ) );
+
+		$none = $this->in( $base );
+		$this->assertNull( OrderRules::products_revenue( $none ) );
+		$this->assertSame( 'other_currency', OrderRules::evaluate( $none )['status'] );
+	}
+
+	public function test_extra_revenue_adds_to_r_only(): void {
+		$lines = array( 'lines' => array( $this->line( 1, 50.0, 30.0 ) ) );
+		$out   = OrderRules::evaluate( $this->in( $lines + array( 'extra_revenue' => array( 8.0 ) ) ) );
+		$this->assertSame( 58.0, $out['revenue'] );
+		$this->assertSame( 30.0, $out['cost'] );
+		$this->assertSame( 28.0, $out['margin'] );
+		$this->assertSame( 48.28, $out['margin_pct'] );
+		$out = OrderRules::evaluate( $this->in( $lines + array( 'extra_revenue' => array( -5.0 ) ) ) );
+		$this->assertSame( 45.0, $out['revenue'] );
+		$out = OrderRules::evaluate( $this->in( array( 'extra_revenue' => array( 8.0 ) ) ) );
+		$this->assertSame( 'no_cost', $out['status'] );
+	}
+
+	public function test_extra_cost(): void {
+		$lines = array( 'lines' => array( $this->line( 1, 20.0, 17.0 ) ) );
+		$out   = OrderRules::evaluate( $this->in( $lines + array( 'extra_cost' => 4.0 ) ) );
+		$this->assertSame( -1.0, $out['margin'] );
+		$this->assertSame( 'below_cost', $out['status'] );
+		$this->assertTrue( $out['extra_only'] );
+		$this->assertSame( 'Extra costs take this order below cost.', OrderRules::fix( $out, 20.0, 'CAD', 'CAD' ) );
+
+		$none = array( 'lines' => array( $this->line( 1, 20.0, 0.0 ) ) );
+		$out  = OrderRules::evaluate( $this->in( $none + array( 'extra_cost' => 4.0 ) ) );
+		$this->assertSame( 'no_cost', $out['status'] );
+		$this->assertNull( $out['cost'] );
+
+		$ok  = array( 'lines' => array( $this->line( 1, 50.0, 30.0 ) ) );
+		$out = OrderRules::evaluate( $this->in( $ok + array( 'extra_cost' => 1.75 ) ) );
+		$this->assertSame( 31.75, $out['cost'] );
+		$this->assertSame( 18.25, $out['margin'] );
+		$this->assertSame( 36.5, $out['margin_pct'] );
+		$this->assertFalse( $out['extra_only'] );
 	}
 }
