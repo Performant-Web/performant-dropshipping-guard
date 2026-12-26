@@ -245,6 +245,8 @@ final class Rest {
 		$status = self::stored_status( $order );
 		$pct    = $get( '_perfguard_margin_pct' );
 		$int    = static fn( ?string $v ) => null === $v ? null : (int) $v;
+		// One evaluation, only for a below_cost order: the fix text depends on the lines now.
+		$extra_only = 'below_cost' === $status && self::is_extra_only( $status, OrderChecker::evaluate( $order )['lines'] );
 		return array(
 			'id'         => $order->get_id(),
 			'status'     => $status,
@@ -253,6 +255,7 @@ final class Rest {
 				array(
 					'status'     => $status,
 					'margin_pct' => $pct,
+					'extra_only' => $extra_only,
 				),
 				Settings::min_margin(),
 				$order->get_currency(),
@@ -265,6 +268,17 @@ final class Rest {
 			'checked'    => $int( $get( '_perfguard_checked' ) ),
 			'reviewed'   => $int( $get( '_perfguard_reviewed' ) ),
 		);
+	}
+
+	/**
+	 * Whether a stored below_cost order is below cost only through extra costs: no line is below now.
+	 *
+	 * @param string $status Stored status.
+	 * @param array  $lines  evaluate() lines.
+	 * @phpstan-param array<int, array<string, mixed>> $lines
+	 */
+	public static function is_extra_only( string $status, array $lines ): bool {
+		return 'below_cost' === $status && array() === array_filter( array_column( $lines, 'below' ) );
 	}
 
 	/**

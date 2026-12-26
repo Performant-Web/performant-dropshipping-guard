@@ -112,11 +112,13 @@ final class OrderBox {
 	 * @param string   $status Stored status slug.
 	 */
 	private static function checked( WC_Order $order, string $status ): void {
-		$meta = static fn( string $key ): string => (string) $order->get_meta( $key, true, 'edit' );
-		$fix  = OrderRules::fix(
+		$meta    = static fn( string $key ): string => (string) $order->get_meta( $key, true, 'edit' );
+		$current = OrderChecker::evaluate( $order );
+		$fix     = OrderRules::fix(
 			array(
 				'status'     => $status,
 				'margin_pct' => $meta( '_perfguard_margin_pct' ),
+				'extra_only' => Rest::is_extra_only( $status, $current['lines'] ),
 			),
 			Settings::min_margin(),
 			$order->get_currency(),
@@ -127,14 +129,14 @@ final class OrderBox {
 			echo '<p class="perfguard-fix">' . esc_html( $fix ) . '</p>';
 		}
 
-		$current = OrderChecker::evaluate( $order );
 		if ( 'other_currency' !== $status ) {
 			self::lines( $order, $current['lines'] );
 		}
 		if ( ! in_array( $status, array( 'other_currency', 'no_cost' ), true ) ) {
-			self::totals( $order, $meta );
+			self::totals( $meta );
+			self::extra_rows( $order, $current['lines'], $meta );
 			if ( self::changed( $current, $meta ) ) {
-				echo '<p class="perfguard-changed">' . esc_html__( 'Items changed since the check. Press Check again.', 'performant-dropshipping-guard' ) . '</p>';
+				echo '<p class="perfguard-changed">' . esc_html__( 'Items or settings changed since the check. Press Check again.', 'performant-dropshipping-guard' ) . '</p>';
 			}
 		}
 		$date = wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), (int) $meta( '_perfguard_checked' ) );
@@ -195,12 +197,12 @@ final class OrderBox {
 				echo ' <span class="perfguard-below">' . esc_html__( 'Below cost', 'performant-dropshipping-guard' ) . '</span>';
 			}
 			echo '</td><td>' . esc_html( (string) $item->get_quantity() ) . '</td>'; // @phpstan-ignore method.notFound
-			echo '<td>' . self::price( $line['revenue'], $order ) . '</td>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped by price().
+			echo '<td>' . self::price( $line['revenue'] ) . '</td>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped by price().
 			if ( $line['without_cost'] ) {
 				echo '<td>' . esc_html__( 'No cost recorded', 'performant-dropshipping-guard' ) . '</td><td></td>';
 			} else {
-				echo '<td>' . self::price( $line['cost'], $order ) . '</td>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped by price().
-				echo '<td>' . self::price( Money::margin( $line['revenue'], $line['cost'], $d ), $order ) . '</td>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped by price().
+				echo '<td>' . self::price( $line['cost'] ) . '</td>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped by price().
+				echo '<td>' . self::price( Money::margin( $line['revenue'], $line['cost'], $d ) ) . '</td>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped by price().
 			}
 			echo '</tr>';
 		}
@@ -208,19 +210,18 @@ final class OrderBox {
 	}
 
 	/**
-	 * The stored totals.
+	 * The stored totals, in the store currency (they are stored in it, F9).
 	 *
-	 * @param WC_Order $order Order.
-	 * @param callable $meta  Stored meta reader.
+	 * @param callable $meta Stored meta reader.
 	 */
-	private static function totals( WC_Order $order, callable $meta ): void {
+	private static function totals( callable $meta ): void {
 		$parts = array();
 		foreach ( array(
 			'_perfguard_revenue' => __( 'Revenue', 'performant-dropshipping-guard' ),
 			'_perfguard_cost'    => __( 'Cost', 'performant-dropshipping-guard' ),
 			'_perfguard_margin'  => __( 'Margin', 'performant-dropshipping-guard' ),
 		) as $key => $label ) {
-			$parts[ $label ] = self::price( (float) $meta( $key ), $order );
+			$parts[ $label ] = self::price( (float) $meta( $key ) );
 		}
 		$pct = $meta( '_perfguard_margin_pct' );
 		if ( '' !== $pct ) {
@@ -231,6 +232,44 @@ final class OrderBox {
 			echo '<span>' . esc_html( $label ) . ': <strong>' . $value . '</strong></span> &nbsp; '; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped by price().
 		}
 		echo '</p>';
+	}
+
+	/**
+	 * The v0.2 rows: Extra costs, Shipping and fees counted, Converted (F7, F8, F9).
+	 *
+	 * @param WC_Order $order Order.
+	 * @param array    $lines evaluate() lines.
+	 * @phpstan-param array<int, array<string, mixed>> $lines
+	 * @param callable $meta  Stored meta reader.
+	 */
+	private static function extra_rows( WC_Order $order, array $lines, callable $meta ): void {
+		$d        = wc_get_price_decimals();
+		$costs    = 0.0;
+		$revenues = 0.0;
+		foreach ( $lines as $line ) {
+			if ( ! $line['without_cost'] ) {
+				$costs    += $line['cost'];
+				$revenues += $line['revenue'];
+			}
+		}
+		$rows  = array();
+		$extra = Money::round( (float) $meta( '_perfguard_cost' ) - $costs, $d );
+		if ( 0.0 !== $extra ) {
+			$rows[ __( 'Extra costs', 'performant-dropshipping-guard' ) ] = self::price( $extra );
+		}
+		$counted = Money::round( (float) $meta( '_perfguard_revenue' ) - $revenues, $d );
+		if ( ( Settings::ship_in() || Settings::fees_in() ) && 0.0 !== $counted ) {
+			$rows[ __( 'Shipping and fees counted', 'performant-dropshipping-guard' ) ] = self::price( $counted );
+		}
+		$store = (string) get_option( 'woocommerce_currency' );
+		$rate  = OrderChecker::rate( $order->get_currency(), $store );
+		foreach ( $rows as $label => $value ) {
+			echo '<p class="perfguard-extra">' . esc_html( $label ) . ': <strong>' . $value . '</strong></p>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped by price().
+		}
+		if ( null !== $rate ) {
+			/* translators: 1: order currency, 2: rate. */
+			echo '<p class="perfguard-converted">' . esc_html( sprintf( __( 'Converted from %1$s at %2$s, your setting', 'performant-dropshipping-guard' ), $order->get_currency(), (string) $rate ) ) . '</p>';
+		}
 	}
 
 	/**
@@ -251,13 +290,12 @@ final class OrderBox {
 	}
 
 	/**
-	 * An amount in the order's currency, as safe HTML.
+	 * An amount in the store currency, as safe HTML.
 	 *
-	 * @param float    $amount Amount.
-	 * @param WC_Order $order  Order.
+	 * @param float $amount Amount.
 	 */
-	private static function price( float $amount, WC_Order $order ): string {
-		return wp_kses_post( wc_price( $amount, array( 'currency' => $order->get_currency() ) ) );
+	private static function price( float $amount ): string {
+		return wp_kses_post( wc_price( $amount ) );
 	}
 
 	/**
