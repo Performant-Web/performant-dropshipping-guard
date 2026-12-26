@@ -142,6 +142,27 @@ class MultisiteTest extends WP_UnitTestCase {
 		}
 	}
 
+	public function test_a_single_site_deactivation_on_a_network_leaves_the_other_sites_alone(): void {
+		$this->cogs( true );
+		$sites = array( self::factory()->blog->create(), self::factory()->blog->create() );
+		foreach ( $sites as $site ) {
+			switch_to_blog( $site );
+			$this->cogs( true );
+			Lifecycle::setup_site();
+			restore_current_blog();
+		}
+
+		Lifecycle::deactivate( false );
+
+		foreach ( $sites as $site ) {
+			switch_to_blog( $site );
+			$this->assertNotFalse( wp_next_scheduled( 'perfguard_daily_check' ) );
+			$this->assertNotFalse( get_option( 'perfguard_settings' ) );
+			$this->assertSame( '1', get_option( 'perfguard_version' ) );
+			restore_current_blog();
+		}
+	}
+
 	public function test_a_site_without_woocommerce_gets_only_the_notice_and_no_setup(): void {
 		$site = self::factory()->blog->create();
 		switch_to_blog( $site );
