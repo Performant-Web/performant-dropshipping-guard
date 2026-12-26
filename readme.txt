@@ -23,6 +23,7 @@ Performant Dropshipping Guard is for a dropshipping store that keeps its costs i
 * WooCommerce → Dropshipping Guard, with Products, Orders and Settings tabs.
 * A Margin box on each order, with a Mark as reviewed button.
 * A Margin column in WooCommerce's products list (sortable, worst first) and orders list.
+* A Margin report in WooCommerce → Analytics: checked orders, revenue, cost and margin for the date range you pick, with a row per day.
 * For a product under your minimum margin, the price to set to reach it, with a link to the product.
 
 **What it never does**
@@ -94,4 +95,5 @@ The plugin stores cost and margin figures about your products and orders, and th
 * In development.
 * The order box shows extra costs, shipping and fees counted, and the rate used for an order in another currency.
 * A Margin column in WooCommerce's products and orders lists, on both order storages; it can be turned off.
+* A Margin report in WooCommerce → Analytics, from the results already stored.
 * Our meta keys are removed from WooCommerce's REST responses and webhook payloads for products, variations and orders.
