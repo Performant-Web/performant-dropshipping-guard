@@ -34,7 +34,34 @@ class GuardOrders { // phpcs:ignore Generic.Files.OneObjectStructurePerFile,Word
 			$ids[ $name ] = self::make( $products, $lines, 'CAD' );
 		}
 		$ids['F other currency'] = self::make( $products, array( array( 'Good hoodie', 50.0, 50.0, 30.0 ) ), 'EUR' );
-		return $ids;
+		return $ids + self::v2_orders( $products );
+	}
+
+	/**
+	 * The v0.2 orders (F7 to F9): gateways, shipping, fees and currencies. Pending, so unchecked.
+	 *
+	 * @param array<string,WC_Product> $products Lab products.
+	 * @return array<string,int> Name => order ID.
+	 */
+	private static function v2_orders( array $products ): array {
+		$line = array( array( 'Good hoodie', 50.0, 50.0, 30.0 ) );
+		return array(
+			'G bacs'               => self::make( $products, $line, 'CAD', array( 'gateway' => 'bacs' ) ),
+			'H cheque'             => self::make( $products, $line, 'CAD', array( 'gateway' => 'cheque' ) ),
+			'I flat_rate'          => self::make( $products, $line, 'CAD', array( 'shipping' => array( 'flat_rate' => 0.0 ) ) ),
+			'J local_pickup'       => self::make( $products, $line, 'CAD', array( 'shipping' => array( 'local_pickup' => 0.0 ) ) ),
+			'K shipping and fee'   => self::make(
+				$products,
+				$line,
+				'CAD',
+				array(
+					'shipping' => array( 'flat_rate' => 8.0 ),
+					'fees'     => array( -5.0 ),
+				)
+			),
+			'L EUR extras'         => self::make( $products, array( array( 'Good hoodie', 40.0, 40.0, 50.0 ) ), 'EUR', array( 'shipping' => array( 'flat_rate' => 0.0 ) ) ),
+			'M GBP'                => self::make( $products, $line, 'GBP' ),
+		);
 	}
 
 	/**
@@ -80,8 +107,9 @@ class GuardOrders { // phpcs:ignore Generic.Files.OneObjectStructurePerFile,Word
 	 * @param array<string,WC_Product> $products Lab products.
 	 * @param array<int,array>         $lines    Product name, subtotal, total, cost.
 	 * @param string                   $currency Order currency.
+	 * @param array                    $extras   Optional: gateway, shipping (method id => total), fees (totals).
 	 */
-	private static function make( array $products, array $lines, string $currency ): int {
+	private static function make( array $products, array $lines, string $currency, array $extras = array() ): int {
 		$order = wc_create_order( array( 'status' => 'pending' ) );
 		$order->set_currency( $currency );
 		foreach ( $lines as $l ) {
@@ -93,7 +121,25 @@ class GuardOrders { // phpcs:ignore Generic.Files.OneObjectStructurePerFile,Word
 			$item->set_cogs_value( (float) $l[3] );
 			$order->add_item( $item );
 		}
-		$order->set_total( (string) array_sum( array_column( $lines, 2 ) ) );
+		$total = array_sum( array_column( $lines, 2 ) );
+		if ( isset( $extras['gateway'] ) ) {
+			$order->set_payment_method( $extras['gateway'] );
+		}
+		foreach ( (array) ( $extras['shipping'] ?? array() ) as $method => $amount ) {
+			$item = new WC_Order_Item_Shipping();
+			$item->set_method_id( (string) $method );
+			$item->set_total( (string) $amount );
+			$order->add_item( $item );
+			$total += $amount;
+		}
+		foreach ( (array) ( $extras['fees'] ?? array() ) as $amount ) {
+			$item = new WC_Order_Item_Fee();
+			$item->set_name( 'Payment fee' );
+			$item->set_total( (string) $amount );
+			$order->add_item( $item );
+			$total += $amount;
+		}
+		$order->set_total( (string) $total );
 		$order->update_meta_data( self::FLAG, '1' );
 		return $order->save();
 	}

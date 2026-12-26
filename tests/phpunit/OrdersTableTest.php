@@ -49,7 +49,8 @@ class OrdersTableTest extends WP_UnitTestCase {
 	 * @param bool $check Whether to check them.
 	 */
 	private function seed( bool $check = true ): void {
-		$this->ids = \GuardOrders::orders();
+		// The v0.1 worked examples only; the v0.2 orders are for OrderCheckerTest.
+		$this->ids = array_slice( \GuardOrders::orders(), 0, 6, true );
 		$day       = 10;
 		foreach ( $this->ids as $id ) {
 			$order = wc_get_order( $id );
