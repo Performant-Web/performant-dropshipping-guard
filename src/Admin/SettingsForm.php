@@ -134,19 +134,7 @@ final class SettingsForm {
 			'scope',
 			__( 'Applies to', 'performant-dropshipping-guard' )
 		);
-		$missing = false;
-		foreach ( array(
-			'gateway'  => self::gateways(),
-			'shipping' => self::shipping_methods(),
-		) as $kind => $options ) {
-			$mine = $kind === $scope;
-			if ( $mine && '' !== $rule['id'] && ! isset( $options[ $rule['id'] ] ) ) {
-				/* translators: %s: the id of a payment gateway or shipping method. */
-				$options[ $rule['id'] ] = sprintf( __( '%s (Not found in WooCommerce)', 'performant-dropshipping-guard' ), $rule['id'] );
-				$missing                = true;
-			}
-			self::select( $options, $mine ? $rule['id'] : '', 'id', 'gateway' === $kind ? __( 'Payment gateway', 'performant-dropshipping-guard' ) : __( 'Shipping method', 'performant-dropshipping-guard' ), $kind, ! $mine );
-		}
+		$missing = self::id_selects( $scope, $rule['id'] );
 		echo '<label>' . esc_html__( 'Fixed', 'performant-dropshipping-guard' ) . ' <input type="number" data-f="fixed" min="0" step="' . esc_attr( $step ) . '" class="small-text" value="' . esc_attr( $rule['fixed'] ) . '"></label> ';
 		echo '<label>' . esc_html__( 'Percent', 'performant-dropshipping-guard' ) . ' <input type="number" data-f="percent" min="0" step="0.01" class="small-text" value="' . esc_attr( $rule['percent'] ) . '"></label> ';
 		echo '<label>' . esc_html__( 'Of', 'performant-dropshipping-guard' ) . ' ';
@@ -163,6 +151,33 @@ final class SettingsForm {
 			echo ' <span class="perfguard-missing">' . esc_html__( 'Not found in WooCommerce', 'performant-dropshipping-guard' ) . '</span>';
 		}
 		echo '</div>';
+	}
+
+	/**
+	 * The gateway and shipping-method selects; only the one matching the scope is shown.
+	 *
+	 * A stored id that WooCommerce no longer has stays selectable and is flagged, so the
+	 * merchant can see the rule is dead and remove it.
+	 *
+	 * @param string $scope Stored scope.
+	 * @param string $id    Stored id.
+	 * @return bool Whether the stored id is missing from WooCommerce.
+	 */
+	private static function id_selects( string $scope, string $id ): bool {
+		$missing = false;
+		foreach ( array(
+			'gateway'  => self::gateways(),
+			'shipping' => self::shipping_methods(),
+		) as $kind => $options ) {
+			$mine = $kind === $scope;
+			if ( $mine && '' !== $id && ! isset( $options[ $id ] ) ) {
+				/* translators: %s: the id of a payment gateway or shipping method. */
+				$options[ $id ] = sprintf( __( '%s (Not found in WooCommerce)', 'performant-dropshipping-guard' ), $id );
+				$missing        = true;
+			}
+			self::select( $options, $mine ? $id : '', 'id', 'gateway' === $kind ? __( 'Payment gateway', 'performant-dropshipping-guard' ) : __( 'Shipping method', 'performant-dropshipping-guard' ), $kind, ! $mine );
+		}
+		return $missing;
 	}
 
 	/**
