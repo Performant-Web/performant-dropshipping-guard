@@ -38,6 +38,15 @@ test.describe( 'Settings v0.2', () => {
 		await expect( page.getByLabel( 'Percent' ) ).toHaveAttribute( 'aria-invalid', 'true' );
 		await expect( page.getByLabel( 'Percent' ) ).toBeFocused();
 
+		// The refused save must not change what a reload shows.
+		await page.reload();
+		await expect( page.getByLabel( 'Applies to' ) ).toHaveValue( 'gateway' );
+		await expect( page.getByLabel( 'Payment gateway' ) ).toHaveValue( 'bacs' );
+		await expect( page.getByLabel( 'Fixed' ) ).toHaveValue( '0.3' );
+		await expect( page.getByLabel( 'Percent' ) ).toHaveValue( '2.9' );
+		await expect( page.getByLabel( 'Rate' ) ).toHaveValue( '1.45' );
+		await expect( page.getByLabel( 'Count shipping charged as revenue' ) ).toBeChecked();
+
 		const stored = await requestUtils.rest( { method: 'POST', path: SETTINGS_PATH, data: {} } );
 		expect( stored.settings.extra_rules[ 0 ].percent ).toBe( '2.9' );
 	} );
