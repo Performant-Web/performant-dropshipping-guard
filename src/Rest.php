@@ -7,6 +7,7 @@
 
 namespace Performant\DropshippingGuard;
 
+use Performant\DropshippingGuard\Admin\AnalyticsReport;
 use Performant\DropshippingGuard\Core\Jobs;
 use Performant\DropshippingGuard\Jobs\CheckJob;
 use Performant\DropshippingGuard\Rules\OrderRules;
@@ -102,6 +103,19 @@ final class Rest {
 			)
 		);
 		$route( '/status', WP_REST_Server::READABLE, 'status' );
+		register_rest_route(
+			self::NAMESPACE,
+			'/report',
+			array(
+				'methods'             => WP_REST_Server::READABLE,
+				'callback'            => array( AnalyticsReport::class, 'respond' ),
+				'permission_callback' => array( self::class, 'permission' ),
+				'args'                => array(
+					'after'  => array( 'required' => true ),
+					'before' => array( 'required' => true ),
+				),
+			)
+		);
 		$route(
 			'/settings',
 			WP_REST_Server::CREATABLE,
