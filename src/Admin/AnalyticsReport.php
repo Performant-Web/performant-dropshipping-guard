@@ -145,10 +145,40 @@ final class AnalyticsReport {
 		if ( count( $orders ) > self::MAX_ORDERS ) {
 			return self::too_large();
 		}
+		$rows  = self::day_rows( $first, $days );
+		$total = self::tally( $rows, $orders );
+		return array(
+			'currency' => (string) get_option( 'woocommerce_currency' ),
+			'totals'   => self::figures( $total ),
+			'days'     => self::day_list( $rows ),
+			'empty'    => 0 === $total['checked'] && 0 === $total['not_checked_for_margin'],
+			'notice'   => Cogs::enabled() ? null : __( 'Checks are paused while Cost of Goods Sold is off.', 'performant-dropshipping-guard' ),
+		);
+	}
+
+	/**
+	 * A zeroed row per day, keyed by its Y-m-d date.
+	 *
+	 * @param DateTimeImmutable $first The first day.
+	 * @param int               $days  How many days.
+	 * @return array<string,array<string,int|float>>
+	 */
+	private static function day_rows( DateTimeImmutable $first, int $days ): array {
 		$rows = array();
 		for ( $i = 0; $i < $days; $i++ ) {
 			$rows[ $first->modify( "+$i day" )->format( 'Y-m-d' ) ] = self::zero();
 		}
+		return $rows;
+	}
+
+	/**
+	 * Add each order to its day's row, skipping days outside the range; returns the range's total.
+	 *
+	 * @param array<string,array<string,int|float>> $rows   Day rows, filled in place.
+	 * @param array<int,mixed>                      $orders Orders from orders().
+	 * @return array<string,int|float>
+	 */
+	private static function tally( array &$rows, array $orders ): array {
 		$total = self::zero();
 		foreach ( $orders as $order ) {
 			if ( ! $order instanceof WC_Order ) {
@@ -162,17 +192,21 @@ final class AnalyticsReport {
 			self::add( $rows[ $day ], $order );
 			self::add( $total, $order );
 		}
+		return $total;
+	}
+
+	/**
+	 * Each day's date and figures, in date order.
+	 *
+	 * @param array<string,array<string,int|float>> $rows Day rows.
+	 * @return array<int,array<string,mixed>>
+	 */
+	private static function day_list( array $rows ): array {
 		$list = array();
 		foreach ( $rows as $day => $row ) {
 			$list[] = array( 'date' => $day ) + self::figures( $row );
 		}
-		return array(
-			'currency' => (string) get_option( 'woocommerce_currency' ),
-			'totals'   => self::figures( $total ),
-			'days'     => $list,
-			'empty'    => 0 === $total['checked'] && 0 === $total['not_checked_for_margin'],
-			'notice'   => Cogs::enabled() ? null : __( 'Checks are paused while Cost of Goods Sold is off.', 'performant-dropshipping-guard' ),
-		);
+		return $list;
 	}
 
 	/**
@@ -269,7 +303,7 @@ final class AnalyticsReport {
 					'type'         => 'shop_order',
 					'status'       => array_keys( wc_get_order_statuses() ), // @phpstan-ignore function.notFound
 					'limit'        => self::MAX_ORDERS + 1,
-					'orderby'      => 'date',
+					'orderby'      => 'date ID', // Same-second orders come back in ID order on both storages.
 					'order'        => 'ASC',
 					'date_created' => $from . '...' . $to,
 					'meta_query'   => array( // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- bounded by the limit above.

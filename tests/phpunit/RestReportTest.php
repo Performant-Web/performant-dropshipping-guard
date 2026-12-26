@@ -125,6 +125,34 @@ class RestReportTest extends WP_UnitTestCase {
 		}
 	}
 
+	public function test_orders_on_the_same_second_come_back_in_id_order(): void {
+		$this->assert_ties_in_id_order();
+		$this->on_hpos(
+			function () {
+				$this->assert_ties_in_id_order();
+			}
+		);
+	}
+
+	private function assert_ties_in_id_order(): void {
+		$ids = array_values( $this->ids );
+		$day = new \DateTimeImmutable( '2026-11-12 09:30:00', wp_timezone() );
+		foreach ( array( $ids[0], $ids[1] ) as $id ) {
+			$order = wc_get_order( $id );
+			$order->set_date_created( $day->getTimestamp() );
+			$order->save();
+		}
+		$pair   = array( min( $ids[0], $ids[1] ), max( $ids[0], $ids[1] ) );
+		$method = new \ReflectionMethod( \Performant\DropshippingGuard\Admin\AnalyticsReport::class, 'orders' );
+		$found  = array();
+		foreach ( $method->invoke( null, $day->getTimestamp(), $day->getTimestamp() + 3600 ) as $order ) {
+			if ( in_array( $order->get_id(), $pair, true ) ) {
+				$found[] = $order->get_id();
+			}
+		}
+		$this->assertSame( $pair, $found );
+	}
+
 	public function test_range_length(): void {
 		$r = $this->call(
 			array(
@@ -261,6 +289,20 @@ class RestReportTest extends WP_UnitTestCase {
 
 	public function test_hpos_gives_the_same_response(): void {
 		$posts = $this->lab();
+		$this->on_hpos(
+			function () use ( $posts ) {
+				$this->assertEquals( $posts['totals'], $this->lab()['totals'] );
+				$this->assertEquals( $posts['days'], $this->lab()['days'] );
+			}
+		);
+	}
+
+	/**
+	 * Run $body with HPOS on, on freshly made orders; the posts orders are deleted first.
+	 *
+	 * @param callable $body The checks to run with HPOS on.
+	 */
+	private function on_hpos( callable $body ): void {
 		foreach ( wc_get_orders( array( 'limit' => -1 ) ) as $left ) {
 			$left->delete( true );
 		}
@@ -269,8 +311,7 @@ class RestReportTest extends WP_UnitTestCase {
 		update_option( 'woocommerce_custom_orders_table_enabled', 'yes' );
 		try {
 			$this->set_up_orders_again();
-			$this->assertEquals( $posts['totals'], $this->lab()['totals'] );
-			$this->assertEquals( $posts['days'], $this->lab()['days'] );
+			$body();
 		} finally {
 			update_option( 'woocommerce_custom_orders_table_enabled', 'no' );
 			update_option( 'woocommerce_custom_orders_table_data_sync_enabled', 'no' );
