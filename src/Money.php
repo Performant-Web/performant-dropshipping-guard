@@ -27,6 +27,17 @@ final class Money {
 	}
 
 	/**
+	 * Convert an amount at a rate, rounded half up (SPEC §8 F9).
+	 *
+	 * @param float $amount Amount in the order's currency.
+	 * @param float $rate   Store currency per one unit of the order's currency.
+	 * @param int   $d      Decimals.
+	 */
+	public static function convert( float $amount, float $rate, int $d ): float {
+		return self::round( $amount * $rate, $d );
+	}
+
+	/**
 	 * Round up. The inner round absorbs binary float noise (22.5 × 100 must not become 2250.0000001).
 	 *
 	 * @param float $x Amount.
