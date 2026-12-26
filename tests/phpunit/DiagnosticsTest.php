@@ -11,6 +11,7 @@ use Performant\DropshippingGuard\Admin\Screen;
 use Performant\DropshippingGuard\Core\Events;
 use Performant\DropshippingGuard\Jobs\CheckJob;
 use Performant\DropshippingGuard\OrderChecker;
+use Performant\DropshippingGuard\Settings;
 use Performant\DropshippingGuard\Status;
 use WP_UnitTestCase;
 
@@ -71,7 +72,7 @@ class DiagnosticsTest extends WP_UnitTestCase {
 		$this->checked();
 		$d = Status::diagnostics();
 		$this->assertSame(
-			array( 'Plugin', 'WordPress', 'PHP', 'Database', 'Web server', 'Site', 'Multisite', 'WooCommerce', 'Cost of Goods Sold', 'Prices entered with tax', 'Decimals', 'Minimum margin', 'Daily check', 'Keep data', 'Products per status', 'Orders per status', 'Last full check', 'Checked', 'Skipped', 'Error', 'Job', 'Job runner', 'Next daily check', 'Active plugins', 'Theme', 'Status header' ),
+			array( 'Plugin', 'WordPress', 'PHP', 'Database', 'Web server', 'Site', 'Multisite', 'WooCommerce', 'Cost of Goods Sold', 'Prices entered with tax', 'Decimals', 'Minimum margin', 'Daily check', 'Keep data', 'Shipping counted', 'Fees counted', 'Extra cost rules', 'Currency rates', 'List columns', 'Products per status', 'Orders per status', 'Last full check', 'Checked', 'Skipped', 'Error', 'Job', 'Job runner', 'Next daily check', 'Active plugins', 'Theme', 'Status header' ),
 			array_keys( $d )
 		);
 		$this->assertStringContainsString( 'below_cost: 2', $d['Products per status'] );
@@ -84,6 +85,28 @@ class DiagnosticsTest extends WP_UnitTestCase {
 		$this->assertSame( 'on', $d['Cost of Goods Sold'] );
 		$this->cogs( false );
 		$this->assertSame( 'off', Status::diagnostics()['Cost of Goods Sold'] );
+	}
+
+	public function test_v02_settings_lines_hold_no_rate_value(): void {
+		$d = Status::diagnostics();
+		$this->assertSame( array( 'off', 'off', '0', 'none', 'on' ), array( $d['Shipping counted'], $d['Fees counted'], $d['Extra cost rules'], $d['Currency rates'], $d['List columns'] ) );
+		$saved = Settings::save(
+			array(
+				'ship_in'     => true,
+				'columns'     => false,
+				'extra_rules' => array(
+					array(
+						'scope'   => 'all',
+						'percent' => '2.9',
+					),
+				),
+				'rates'       => array( 'EUR' => '1.4567' ),
+			)
+		);
+		$this->assertNotWPError( $saved );
+		$d = Status::diagnostics();
+		$this->assertSame( array( 'on', 'off', '1', 'EUR', 'off' ), array( $d['Shipping counted'], $d['Fees counted'], $d['Extra cost rules'], $d['Currency rates'], $d['List columns'] ) );
+		$this->assertStringNotContainsString( '1.4567', Status::diagnostics_text() );
 	}
 
 	public function test_text_holds_nothing_about_a_customer(): void {

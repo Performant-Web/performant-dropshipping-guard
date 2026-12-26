@@ -295,6 +295,7 @@ final class Status {
 		$last   = (int) ( $state['last_full'] ?? 0 );
 		$theme  = wp_get_theme();
 		$error  = (string) ( $state['error'] ?? '' );
+		$rates  = array_keys( Settings::rates() );
 		return array(
 			'Plugin'                  => 'Performant Dropshipping Guard ' . PERFGUARD_VERSION,
 			'WordPress'               => (string) $wp_version,
@@ -310,6 +311,11 @@ final class Status {
 			'Minimum margin'          => Settings::get()['min_margin'] . '%',
 			'Daily check'             => $on( Settings::daily() ),
 			'Keep data'               => $on( Settings::keep_data() ),
+			'Shipping counted'        => $on( Settings::ship_in() ),
+			'Fees counted'            => $on( Settings::fees_in() ),
+			'Extra cost rules'        => (string) count( Settings::extra_rules() ),
+			'Currency rates'          => $rates ? implode( ', ', $rates ) : 'none',
+			'List columns'            => $on( Settings::columns() ),
 			'Products per status'     => $pairs( self::product_counts() ),
 			'Orders per status'       => $pairs( self::order_status_counts() ),
 			'Last full check'         => $last > 0 ? gmdate( 'Y-m-d H:i:s', $last ) . ' UTC' : 'never',

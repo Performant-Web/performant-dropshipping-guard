@@ -221,4 +221,134 @@ class SettingsTest extends WP_UnitTestCase {
 		$autoload = $wpdb->get_var( "SELECT autoload FROM {$wpdb->options} WHERE option_name = 'perfguard_settings'" );
 		$this->assertContains( $autoload, array( 'no', 'off' ) );
 	}
+
+	private function money_rule(): array {
+		return array(
+			'scope'   => 'all',
+			'fixed'   => '0.30',
+			'percent' => '2.90',
+		);
+	}
+
+	private function gateway( string $id ): array {
+		return $this->rule(
+			array(
+				'scope' => 'gateway',
+				'id'    => $id,
+			)
+		);
+	}
+
+	private function rule( array $over = array() ): array {
+		return $over + array(
+			'scope'   => 'all',
+			'id'      => '',
+			'fixed'   => '0',
+			'percent' => '1',
+			'of'      => 'total',
+		);
+	}
+
+	public function test_v01_array_gives_v02_defaults() {
+		$v01 = array(
+			'min_margin' => '12',
+			'daily'      => false,
+		);
+		update_option( Settings::OPTION, $v01 );
+		$this->assertSame( $v01, Settings::get() );
+		$this->assertFalse( Settings::ship_in() );
+		$this->assertFalse( Settings::fees_in() );
+		$this->assertTrue( Settings::columns() );
+		$this->assertSame( array(), Settings::extra_rules() );
+		$this->assertSame( array(), Settings::rates() );
+	}
+
+	public function v02_invalid() {
+		$many = array_fill( 0, 21, $this->rule() );
+		return array(
+			'21 rules'       => array( array( 'extra_rules' => $many ), 'extra_rules' ),
+			'percent 100.01' => array( array( 'extra_rules' => array( $this->rule( array( 'percent' => '100.01' ) ) ) ), 'extra_rules.0.percent' ),
+			'fixed -1'       => array( array( 'extra_rules' => array( $this->rule( array( 'fixed' => '-1' ) ) ) ), 'extra_rules.0.fixed' ),
+			'both zero'      => array( array( 'extra_rules' => array( $this->rule( array( 'percent' => '0' ) ) ) ), 'extra_rules.0' ),
+			'Stripe'         => array( array( 'extra_rules' => array( $this->gateway( 'Stripe' ) ) ), 'extra_rules.0.id' ),
+			'my gateway'     => array( array( 'extra_rules' => array( $this->gateway( 'my gateway' ) ) ), 'extra_rules.0.id' ),
+			'all with id'    => array( array( 'extra_rules' => array( $this->rule( array( 'id' => 'x' ) ) ) ), 'extra_rules.0.id' ),
+			'of shipping'    => array( array( 'extra_rules' => array( $this->rule( array( 'of' => 'shipping' ) ) ) ), 'extra_rules.0.of' ),
+			'rate 0'         => array( array( 'rates' => array( 'EUR' => '0' ) ), 'rates.EUR' ),
+			'rate -1'        => array( array( 'rates' => array( 'EUR' => '-1' ) ), 'rates.EUR' ),
+			'7 decimals'     => array( array( 'rates' => array( 'EUR' => '1.1234567' ) ), 'rates.EUR' ),
+			'own currency'   => array( array( 'rates' => array( 'USD' => '1.2' ) ), 'rates.USD' ),
+			'unknown code'   => array( array( 'rates' => array( 'XXX' => '1.2' ) ), 'rates.XXX' ),
+			'not a list'     => array( array( 'extra_rules' => 'x' ), 'extra_rules' ),
+		);
+	}
+
+	/**
+	 * Each invalid input is refused with its path.
+	 *
+	 * @dataProvider v02_invalid
+	 * @param array  $input Input.
+	 * @param string $path  Expected field path.
+	 */
+	public function test_v02_invalid_is_refused_with_path( $input, $path ) {
+		$v01 = array(
+			'min_margin' => '5',
+			'daily'      => true,
+		);
+		update_option( 'woocommerce_currency', 'USD' );
+		update_option( Settings::OPTION, $v01 );
+		$before = get_option( Settings::OPTION );
+		$result = Settings::save( $input );
+		$this->assertWPError( $result );
+		$this->assertSame( 'perfguard_invalid', $result->get_error_code() );
+		$this->assertSame( $path, $result->get_error_data()['field'] );
+		$this->assertSame( $before, get_option( Settings::OPTION ) );
+	}
+
+	public function test_too_many_rates_refused() {
+		update_option( 'woocommerce_currency', 'USD' );
+		$rates = array();
+		foreach ( array_slice( array_keys( get_woocommerce_currencies() ), 0, 22 ) as $code ) {
+			$rates[ $code ] = '1.5';
+		}
+		$result = Settings::save( array( 'rates' => $rates ) );
+		$this->assertWPError( $result );
+		$this->assertSame( 'rates', $result->get_error_data()['field'] );
+	}
+
+	public function test_v02_valid_save_then_same_values_change_nothing() {
+		$v01 = array(
+			'min_margin' => '5',
+			'daily'      => false,
+		);
+		update_option( 'woocommerce_currency', 'USD' );
+		update_option( Settings::OPTION, $v01 );
+		$input = array(
+			'ship_in'     => true,
+			'fees_in'     => true,
+			'columns'     => false,
+			'extra_rules' => array( $this->money_rule() ),
+			'rates'       => array( 'EUR' => '1.450000' ),
+		);
+		$this->assertSame( array( 'ship_in', 'fees_in', 'columns', 'extra_rules', 'rates' ), Settings::save( $input ) );
+		$this->assertSame( '0.3', Settings::extra_rules()[0]['fixed'] );
+		$this->assertSame( '2.9', Settings::extra_rules()[0]['percent'] );
+		$this->assertSame( array( 'EUR' => 1.45 ), Settings::rates() );
+		$this->assertSame( $v01, Settings::get() );
+		$this->assertTrue( Settings::ship_in() && Settings::fees_in() && ! Settings::columns() );
+
+		$saved = Settings::stored_rates()['EUR']['saved'];
+		$this->assertGreaterThan( 0, $saved );
+		$stored = get_option( Settings::OPTION );
+		$this->assertSame( array(), Settings::save( $input ) );
+		$this->assertSame( $saved, Settings::stored_rates()['EUR']['saved'] );
+		$this->assertSame( $stored, get_option( Settings::OPTION ) );
+	}
+
+	public function test_saving_one_key_keeps_the_others() {
+		Settings::save( array( 'ship_in' => true ) );
+		Settings::save( array( 'min_margin' => '10' ) );
+		$this->assertTrue( Settings::ship_in() );
+		$this->assertSame( '10', Settings::get()['min_margin'] );
+	}
 }
