@@ -51,6 +51,22 @@ test.describe( 'Analytics margin report', () => {
 		await expect( main ).toContainText( `${ report.totals.margin_pct }%` );
 		await expect( page.getByRole( 'heading', { name: 'Margin' } ).first() ).toBeVisible();
 
+		const figures = page.locator( '.perfguard-summary li' );
+		await expect( figures.locator( 'span' ) ).toHaveText( [ 'Checked orders', 'Flagged orders', 'Revenue', 'Cost', 'Margin', 'Margin %' ] );
+		await expect( figures.nth( 0 ).locator( 'strong' ) ).toHaveText( String( report.totals.checked ) );
+		await expect( figures.nth( 1 ).locator( 'strong' ) ).toHaveText( String( report.totals.flagged ) );
+		await expect( figures.nth( 2 ).locator( 'strong' ) ).toContainText( report.totals.revenue );
+		await expect( figures.nth( 3 ).locator( 'strong' ) ).toContainText( report.totals.cost );
+		await expect( figures.nth( 4 ).locator( 'strong' ) ).toContainText( report.totals.margin );
+		await expect( figures.nth( 5 ).locator( 'strong' ) ).toContainText( `${ report.totals.margin_pct }%` );
+
+		// At 600 px the six figures wrap onto more rows; without wrapping they overflow the report sideways.
+		await page.setViewportSize( { width: 600, height: 900 } );
+		await expect( figures ).toHaveCount( 6 );
+		await expect( figures.nth( 5 ) ).toBeVisible();
+		const overflow = await main.evaluate( ( el ) => el.scrollWidth - el.clientWidth );
+		expect( overflow ).toBeLessThanOrEqual( 0 );
+
 		await page.goto( url( '2001-01-01', '2001-01-07' ) );
 		await expect( page.locator( '.perfguard-analytics' ) ).toContainText( 'No checked order in this range.', { timeout: 30_000 } );
 	} );
