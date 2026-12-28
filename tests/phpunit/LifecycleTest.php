@@ -17,6 +17,8 @@ use WP_UnitTestCase;
  */
 class LifecycleTest extends WP_UnitTestCase {
 
+	private const PER_PAGE = array( 'perfguard_products_per_page', 'perfguard_orders_per_page' );
+
 	private const OPTIONS = array( 'perfguard_settings', 'perfguard_keep_data', 'perfguard_version', 'perfguard_state', 'perfguard_pending', 'perfguard_events', 'perfguard_jobs', 'perfguard_joblock_check' );
 	private const META    = array( '_perfguard_status', '_perfguard_price_ex', '_perfguard_cost', '_perfguard_margin_pct', '_perfguard_sort', '_perfguard_revenue', '_perfguard_margin', '_perfguard_checked', '_perfguard_reviewed' );
 
@@ -129,6 +131,42 @@ class LifecycleTest extends WP_UnitTestCase {
 		$this->assertSeeded( $id, false );
 		$this->assertFalse( wp_next_scheduled( 'perfguard_job_check' ) );
 		$this->assertFalse( wp_next_scheduled( 'perfguard_daily_check' ) );
+	}
+
+	public function test_uninstall_deletes_the_per_page_user_meta_of_every_user(): void {
+		$users = $this->seed_per_page();
+		Lifecycle::uninstall();
+		foreach ( $users as $user ) {
+			foreach ( self::PER_PAGE as $key ) {
+				$this->assertFalse( metadata_exists( 'user', $user, $key ), $key );
+			}
+		}
+	}
+
+	public function test_uninstall_with_keep_data_keeps_the_per_page_user_meta(): void {
+		$users = $this->seed_per_page();
+		update_option( 'perfguard_keep_data', '1' );
+		Lifecycle::uninstall();
+		foreach ( $users as $user ) {
+			foreach ( self::PER_PAGE as $key ) {
+				$this->assertSame( '50', get_user_meta( $user, $key, true ), $key );
+			}
+		}
+	}
+
+	/**
+	 * Two users with both row counts saved, as core's set_screen_options() saves them: under the bare key.
+	 *
+	 * @return int[] The user ids.
+	 */
+	private function seed_per_page(): array {
+		$users = array( self::factory()->user->create(), self::factory()->user->create() );
+		foreach ( $users as $user ) {
+			foreach ( self::PER_PAGE as $key ) {
+				update_user_meta( $user, $key, 50 );
+			}
+		}
+		return $users;
 	}
 
 	public function test_uninstall_deletes_our_scheduled_actions_and_our_group(): void {
@@ -382,7 +420,10 @@ class LifecycleTest extends WP_UnitTestCase {
 			$posts[ $site ] = $post;
 			restore_current_blog();
 		}
+		$users = $this->seed_per_page();
 		Lifecycle::uninstall();
+		// User meta is network-wide: one site keeping its data keeps the row counts.
+		$this->assertSame( '50', get_user_meta( $users[0], self::PER_PAGE[0], true ) );
 		foreach ( $sites as $i => $site ) {
 			switch_to_blog( $site );
 			if ( 1 === $i ) {

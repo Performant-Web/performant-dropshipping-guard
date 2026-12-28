@@ -42,14 +42,8 @@ final class Lifecycle {
 		'_perfguard_reviewed',
 	);
 
-	private const BATCH          = 10000;
 	private const SITES_PER_PAGE = 100;
 	private const WALK_SECONDS   = 20;
-
-	/**
-	 * WooCommerce's order caches: the order data (with its meta) and the meta cache (OrdersTableDataStore).
-	 */
-	private const ORDER_CACHE_GROUPS = array( 'orders_data', 'orders' );
 
 	private const CRON_HOOKS = array( 'perfguard_job_check', 'perfguard_daily_check' );
 
@@ -217,13 +211,23 @@ final class Lifecycle {
 
 	/**
 	 * Remove what the plugin created (SPEC §14), keeping data when "Keep data" is on. On a network it walks
-	 * the sites 100 at a time; each site reads its own "Keep data".
+	 * the sites 100 at a time; each site reads its own "Keep data". User meta is shared by the network, so the
+	 * Screen Options row counts go once, after the walk, unless a site kept its data.
 	 */
 	public static function uninstall(): void {
-		if ( ! is_multisite() ) {
-			self::uninstall_site();
-			return;
+		// uninstall.php loads this file by hand, with no autoloader.
+		require_once __DIR__ . '/Uninstall.php';
+		$kept = is_multisite() ? self::uninstall_sites() : self::uninstall_site();
+		if ( ! $kept ) {
+			Uninstall::delete_user_meta();
 		}
+	}
+
+	/**
+	 * Uninstall every site of the network, 100 at a time. Returns whether any site kept its data.
+	 */
+	private static function uninstall_sites(): bool {
+		$kept   = false;
 		$offset = 0;
 		do {
 			$ids = get_sites(
@@ -235,29 +239,30 @@ final class Lifecycle {
 			);
 			foreach ( $ids as $id ) {
 				switch_to_blog( (int) $id );
-				self::uninstall_site();
+				$kept = self::uninstall_site() || $kept;
 				restore_current_blog();
 			}
 			$offset += self::SITES_PER_PAGE;
 			$full    = count( $ids ) === self::SITES_PER_PAGE;
 		} while ( $full );
+		return $kept;
 	}
 
 	/**
-	 * The uninstall work for the current site.
+	 * The uninstall work for the current site. Returns whether it kept its data.
 	 */
-	private static function uninstall_site(): void {
+	private static function uninstall_site(): bool {
 		$keep = (bool) get_option( self::KEEP_OPTION, false );
 
 		foreach ( self::CRON_HOOKS as $hook ) {
 			wp_unschedule_hook( $hook );
 		}
-		self::delete_scheduled_actions();
+		Uninstall::delete_scheduled_actions();
 		foreach ( self::OPTIONS as $option ) {
 			delete_option( $option );
 		}
 		if ( $keep ) {
-			return;
+			return true;
 		}
 		foreach ( self::KEPT_OPTIONS as $option ) {
 			delete_option( $option );
@@ -265,63 +270,8 @@ final class Lifecycle {
 		foreach ( self::META_KEYS as $key ) {
 			delete_post_meta_by_key( $key );
 		}
-		self::delete_hpos_meta();
-	}
-
-	/**
-	 * Delete our Action Scheduler actions, of every status (an empty `status` is no filter: the default, passed
-	 * so a change of default cannot leave completed or failed actions behind), and then our group, so nothing
-	 * with our prefix stays behind (QUALITY §3.1). Action Scheduler has no call to delete a group, so its one
-	 * row goes with a prepared delete on its slug, and only when no action of ours is left (bounded: 100 at a time, 100 times).
-	 * Without Action Scheduler loaded there is nothing to ask, and nothing is touched.
-	 */
-	private static function delete_scheduled_actions(): void {
-		if ( ! function_exists( 'as_get_scheduled_actions' ) || ! class_exists( 'ActionScheduler' ) || ! did_action( 'action_scheduler_init' ) ) {
-			return;
-		}
-		for ( $page = 0; $page < 100; $page++ ) {
-			$ids = as_get_scheduled_actions(
-				array(
-					'group'    => 'perfguard',
-					'status'   => '',
-					'per_page' => 100,
-				),
-				'ids'
-			);
-			if ( ! $ids ) {
-				global $wpdb;
-				$wpdb->delete( $wpdb->prefix . 'actionscheduler_groups', array( 'slug' => 'perfguard' ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- Action Scheduler cannot delete a group.
-				return;
-			}
-			foreach ( $ids as $id ) {
-				\ActionScheduler::store()->delete_action( (string) $id );
-			}
-		}
-	}
-
-	/**
-	 * Delete our rows from the HPOS order meta table, when it exists (WooCommerce may be inactive), 10,000 at
-	 * a time (SPEC §14), then drop WooCommerce's cached order data, which the direct delete leaves stale.
-	 */
-	private static function delete_hpos_meta(): void {
-		global $wpdb;
-		$table = $wpdb->prefix . 'wc_orders_meta';
-		if ( ! $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $table ) ) ) ) { // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- a one-off lookup at uninstall.
-			return;
-		}
-		$marks = implode( ', ', array_fill( 0, count( self::META_KEYS ), '%s' ) );
-		$args  = array_merge( array( $table ), self::META_KEYS, array( self::BATCH ) );
-		do {
-			// %i quotes the computed table name; the keys and the limit are prepared.
-			$deleted = $wpdb->query( $wpdb->prepare( "DELETE FROM %i WHERE meta_key IN ({$marks}) LIMIT %d", $args ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- uninstall's direct delete (SPEC §14).
-		} while ( self::BATCH === $deleted );
-
-		// Never wp_cache_flush(): it would empty other plugins' caches (SPEC §15 question 5).
-		if ( wp_cache_supports( 'flush_group' ) ) {
-			foreach ( self::ORDER_CACHE_GROUPS as $group ) {
-				wp_cache_flush_group( $group );
-			}
-		}
+		Uninstall::delete_hpos_meta( self::META_KEYS );
+		return false;
 	}
 
 	/**
