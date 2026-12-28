@@ -24,6 +24,10 @@ test.describe( 'Org pain suite: lifecycle', () => {
 		clearDebugLog();
 		await mainFlow( { browser, page, admin, editor, requestUtils } );
 
+		// The Screen Options row counts, saved as user meta, must go too (SPEC §14).
+		for ( const key of [ 'perfguard_products_per_page', 'perfguard_orders_per_page' ] ) {
+			expect( wpCli( `user meta update admin ${ key } 50` ) ).toContain( 'Success' );
+		}
 		await setPluginStatus( requestUtils, 'inactive' );
 		expect( wpCli( 'plugin uninstall performant-dropshipping-guard --skip-delete' ) ).toContain( 'Success' );
 
