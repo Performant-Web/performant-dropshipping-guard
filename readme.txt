@@ -72,7 +72,7 @@ No. It shows the price to set and links to the product. You change it.
 
 = Does it slow down checkout? =
 
-It adds nothing to checkout. The order check runs after the order exists, within a time budget, and an error in it never stops the order.
+It adds nothing to checkout. The order check runs when the order reaches Processing, On hold or Completed, and an error in it never stops the order.
 
 = For developers: hooks =
 
@@ -96,13 +96,16 @@ This plugin does not connect to any outside service. It sends nothing to its aut
 
 == Privacy ==
 
-The plugin stores cost and margin figures about your products and orders, and the time of each check and of Mark as reviewed (not who pressed it). It stores nothing about customers. No exporter or eraser is needed: WooCommerce's own cover the order.
+The plugin stores cost and margin figures about your products and orders, and the time of each check and of Mark as reviewed (not who pressed it). It also keeps a short event log for 30 days, at most 1,000 entries, holding order numbers and the plugin's own codes. It stores nothing about customers. No exporter or eraser is needed: WooCommerce's own cover the order.
 
 == Changelog ==
 
 = 0.1.0 =
-* In development.
-* The order box shows extra costs, shipping and fees counted, and the rate used for an order in another currency.
-* A Margin column in WooCommerce's products and orders lists, on both order storages; it can be turned off.
-* A Margin report in WooCommerce → Analytics, from the results already stored.
-* Our meta keys are removed from WooCommerce's REST responses and webhook payloads for products, variations and orders.
+* First release. Checks every published product and variation against its Cost of goods: sold below cost, a scheduled sale below cost, under your minimum margin, or no cost entered.
+* Checks every order when it becomes Processing, On hold or Completed, and shows it in a Margin box on the order screen, with Mark as reviewed.
+* Extra costs you write, up to 20 rules: a fixed amount, a percentage or both, for every order, a payment gateway or a shipping method.
+* Shipping and fees charged to the customer can be counted as revenue. Both are off by default.
+* Orders in another currency are checked at a rate you type for each currency, up to 20. No exchange rates are fetched.
+* A Margin column in WooCommerce's products and orders lists, sortable, worst first. It can be turned off in Settings.
+* A Margin report in WooCommerce → Analytics: checked orders, revenue, cost and margin for the date range you pick, with a row per day.
+* The plugin's data is left out of WooCommerce's REST API and webhook responses for products, variations and orders.
