@@ -91,6 +91,36 @@ export function autoloadedOptions(): Record< string, number > {
 	);
 }
 
+/**
+ * The site's language (WPLANG; empty is en_US). `null` deletes the option. Returns the previous value,
+ * so the spec can put it back.
+ */
+export function siteLanguage( locale: string | null ): string {
+	const previous = wpCli( 'option get WPLANG' ).trim();
+	testsCli( locale === null ? 'wp option delete WPLANG || true' : `wp option update WPLANG ${ locale }` );
+	return previous;
+}
+
+/**
+ * Test-only mail logger (tests/e2e/fixtures/mail-logger.php, QUALITY §3 no-email): `on` copies it into the
+ * tests site's mu-plugins with an empty log, `off` removes it and its log.
+ */
+export function mailLogger( action: 'on' | 'off' ): void {
+	testsCli(
+		action === 'on'
+			? 'mkdir -p wp-content/mu-plugins && cp wp-content/plugins/performant-dropshipping-guard/tests/e2e/fixtures/mail-logger.php wp-content/mu-plugins/perfguard-mail.php && rm -f wp-content/perfguard-mail.jsonl'
+			: 'rm -f wp-content/mu-plugins/perfguard-mail.php wp-content/perfguard-mail.jsonl'
+	);
+}
+
+export type MailCall = { subject: string; callers: string[] };
+
+/** The wp_mail() calls the logger has seen so far, then emptied. */
+export function mailCalls(): MailCall[] {
+	const lines = testsCli( 'cat wp-content/perfguard-mail.jsonl 2>/dev/null || true; rm -f wp-content/perfguard-mail.jsonl' );
+	return lines.split( '\n' ).filter( ( line ) => line.trim() ).map( ( line ) => JSON.parse( line ) as MailCall );
+}
+
 /** Delete our options (perfguard_*), so the next activation starts as a first one. */
 export function forgetOurOptions(): void {
 	testsCli( `wp option list --search='perfguard_*' --field=option_name | xargs -r -n1 wp option delete` );

@@ -116,7 +116,7 @@ final class Screen {
 		}
 		$tab = self::tab();
 
-		echo '<div class="wrap"><h1>Dropshipping Guard</h1>';
+		echo '<div class="wrap"><h1>' . esc_html__( 'Dropshipping Guard', 'performant-dropshipping-guard' ) . '</h1>';
 		self::header();
 		self::progress();
 		self::tabs( $tab );
