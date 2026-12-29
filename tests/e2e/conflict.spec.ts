@@ -31,13 +31,12 @@ const COG_SKU = 'GUARD-CONFLICT-COG'; // The lab's prefix, so its teardown remov
 type Installed = Record< string, { status: string; version: string } >;
 
 function installedPlugins(): Installed {
-	// CSV read line by line, not JSON: with the three active, `wp plugin list --format=json` prints nothing,
-	// and with stderr closed it prints nothing at all: read it with stderr merged.
+	// One plugin at a time, stderr merged: with the three active, `wp plugin list` prints nothing to the spec.
 	const out: Installed = {};
-	for ( const line of testsCli( 'wp plugin list --format=csv --fields=name,status,version 2>&1 || true' ).split( '\n' ) ) {
-		const match = /([a-z0-9-]+),(active|inactive|active-network|must-use|dropin),([^,\s]*)\s*$/.exec( line );
-		if ( match ) {
-			out[ match[ 1 ] ] = { status: match[ 2 ], version: match[ 3 ] };
+	for ( const { slug } of PLUGINS ) {
+		const status = wpLast( `wp plugin get ${ slug } --field=status` );
+		if ( /^(active|inactive)$/.test( status ) ) {
+			out[ slug ] = { status, version: wpLast( `wp plugin get ${ slug } --field=version` ) };
 		}
 	}
 	return out;
