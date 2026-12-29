@@ -1,6 +1,7 @@
 <?php
 /**
- * Test-only right-to-left switch (QUALITY §3 `admin-visual.spec`, copied from performant-media-replace).
+ * Test-only right-to-left switch (QUALITY §3 `admin-visual.spec`), written for this plugin, following the
+ * media-replace pattern of a test-only switch.
  * tests/ never ships (.distignore).
  *
  * tests/e2e/org/admin-visual.spec.ts copies this file into the tests site's wp-content/mu-plugins for
