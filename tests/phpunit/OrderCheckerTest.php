@@ -137,6 +137,35 @@ class OrderCheckerTest extends WP_UnitTestCase {
 		}
 	}
 
+	/**
+	 * SPEC §12 edge case: an order with only a fee line, moved to Processing with the v0.2 switches at their defaults.
+	 */
+	public function test_fee_only_order_is_no_cost_when_processing(): void {
+		// The status listeners run only once the plugin is installed (perfguard_version), as in a live site.
+		update_option( 'perfguard_version', '1' );
+		$order = wc_create_order( array( 'status' => 'pending' ) );
+		$fee   = new \WC_Order_Item_Fee();
+		$fee->set_name( 'Handling fee' );
+		$fee->set_total( '10.00' );
+		$order->add_item( $fee );
+		$order->set_total( '10.00' );
+		$order->update_meta_data( \GuardOrders::FLAG, '1' );
+		$order->save();
+		$order->update_status( 'processing' );
+		$id = $order->get_id();
+
+		$this->assertSame( 'no_cost', $this->meta( $id, '_perfguard_status' ) );
+		foreach ( array( 'revenue', 'cost', 'margin', 'margin_pct' ) as $k ) {
+			$this->assertFalse( wc_get_order( $id )->meta_exists( '_perfguard_' . $k ), $k );
+		}
+		$allowed = array( 'status', 'checked', 'reviewed', '_perfguard_lab_order' );
+		foreach ( wc_get_order( $id )->get_meta_data() as $m ) {
+			if ( 0 === strpos( $m->key, '_perfguard_' ) ) {
+				$this->assertContains( '_perfguard_lab_order' === $m->key ? $m->key : substr( $m->key, 11 ), $allowed );
+			}
+		}
+	}
+
 	public function test_refund_and_feature_off_are_not_checked(): void {
 		$id     = $this->ids['C ok'];
 		$refund = wc_create_refund(
