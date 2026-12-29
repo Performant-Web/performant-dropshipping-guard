@@ -82,17 +82,25 @@ function productStatuses(): Record< string, string > {
 }
 
 // The seed starts a check of its own: wait for it to end, then run a full check (as accuracy-counts.spec.ts).
+// Action Scheduler's async runner starts at most once a minute, so each wait also runs our due actions
+// through WP-CLI, with the three plugins loaded as in any request.
 async function runFullCheck( page: Page ): Promise< void > {
 	const button = page.getByRole( 'button', { name: 'Check all products' } ).first();
 	await expect( async () => {
+		runOurActions();
 		await page.goto( `${ SCREEN }&tab=products` );
 		await expect( button ).toBeEnabled( { timeout: 2_000 } );
-	} ).toPass( { timeout: 60_000 } );
+	} ).toPass( { timeout: 120_000 } );
 	await button.click();
 	await expect( async () => {
+		runOurActions();
 		await page.goto( `${ SCREEN }&tab=products` );
 		await expect( page.locator( '[data-perfguard-progress]' ) ).toHaveCount( 0 );
 	} ).toPass( { timeout: 120_000 } );
+}
+
+function runOurActions(): void {
+	testsCli( 'wp action-scheduler run --group=perfguard 2>&1 || true; wp cron event run --due-now 2>&1 || true' );
 }
 
 function ourQueries(): { sql: string; caller: string }[] {
@@ -103,7 +111,7 @@ function ourQueries(): { sql: string; caller: string }[] {
 }
 
 test.describe( 'Conflict: ALD, AliNext and Cost of Goods for WooCommerce active', () => {
-	test.describe.configure( { mode: 'serial', timeout: 300_000 } );
+	test.describe.configure( { mode: 'serial', timeout: 420_000 } );
 
 	let before: Installed = {};
 	let muDirExisted = true;
@@ -112,7 +120,7 @@ test.describe( 'Conflict: ALD, AliNext and Cost of Goods for WooCommerce active'
 	let cogProductId = 0;
 
 	test.beforeAll( async ( { browser } ) => {
-		test.setTimeout( 300_000 );
+		test.setTimeout( 420_000 );
 		before = installedPlugins();
 		muDirExisted = testsCli( 'test -d wp-content/mu-plugins && echo yes || true' ).trim() === 'yes';
 		for ( const plugin of PLUGINS ) {
