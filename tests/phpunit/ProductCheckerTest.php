@@ -206,6 +206,52 @@ class ProductCheckerTest extends WP_UnitTestCase {
 		remove_action( 'perfguard_product_checked', $cb, 10 );
 	}
 
+	/**
+	 * A published simple product whose sale ended yesterday, saved the way WooCommerce leaves it before its scheduled-sales event runs.
+	 */
+	private function expired_sale_product(): int {
+		$p = new WC_Product_Simple();
+		$p->set_name( 'Expired sale' );
+		$p->set_status( 'publish' );
+		$p->set_regular_price( '30.00' );
+		$p->set_sale_price( '15.00' );
+		$p->set_date_on_sale_to( gmdate( 'Y-m-d H:i:s', time() - DAY_IN_SECONDS ) );
+		$p->set_cogs_value( 18.0 );
+		return $p->save();
+	}
+
+	/**
+	 * SPEC §12 edge case: an expired sale that WooCommerce has not yet cleared. The active price is back at the regular price, the sale price is still set, so it is flagged as a known limit.
+	 */
+	public function test_expired_sale_not_yet_cleared_is_sale_below_cost(): void {
+		$id = $this->expired_sale_product();
+		$this->assertSame( '30.00', wc_get_product( $id )->get_price( 'edit' ) );
+		$this->assertSame( '15.00', wc_get_product( $id )->get_sale_price( 'edit' ) );
+		$result = ProductChecker::check( $id );
+		$this->assertSame( 'sale_below_cost', $result['status'] );
+		$this->assertSame( 'sale_below_cost', $this->meta( $id, '_perfguard_status' ) );
+		$this->assertSame( '30.00', $this->meta( $id, '_perfguard_price_ex' ) );
+	}
+
+	/**
+	 * The same product after WooCommerce's scheduled-sales event has run. Whether the event clears the sale price depends on the WooCommerce version: when it does, the product is OK; when it does not, the known limit applies and the product stays flagged.
+	 */
+	public function test_expired_sale_after_scheduled_sales_event(): void {
+		$id = $this->expired_sale_product();
+		wc_scheduled_sales();
+		$p = wc_get_product( $id );
+		$this->assertSame( '30.00', $p->get_price( 'edit' ) );
+		$result = ProductChecker::check( $id );
+		if ( '' === $p->get_sale_price( 'edit' ) ) {
+			$this->assertSame( 'ok', $result['status'] );
+			$this->assertSame( '40.00', $this->meta( $id, '_perfguard_margin_pct' ) );
+		} else {
+			// This WooCommerce did not clear the sale price, so the known limit applies.
+			$this->assertSame( '15.00', $p->get_sale_price( 'edit' ) );
+			$this->assertSame( 'sale_below_cost', $result['status'] );
+		}
+	}
+
 	public function test_cogs_off_checks_nothing(): void {
 		wc_get_container()->get( FeaturesController::class )->change_feature_enable( 'cost_of_goods_sold', false );
 		$id = $this->ids['Below cost tee'];

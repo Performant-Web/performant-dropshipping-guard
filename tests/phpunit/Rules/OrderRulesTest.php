@@ -137,6 +137,24 @@ class OrderRulesTest extends WP_UnitTestCase {
 	}
 
 	/**
+	 * SPEC §12 edge case: an order with only a fee line has no product cost, so it is no_cost with R and C empty.
+	 */
+	public function test_fee_only_order_is_no_cost(): void {
+		$in  = $this->in(
+			array(
+				'lines'         => array(),
+				'extra_revenue' => array( 10.0 ),
+			)
+		);
+		$out = OrderRules::evaluate( $in );
+		$this->assertSame( 'no_cost', $out['status'] );
+		$this->assertNull( $out['revenue'] );
+		$this->assertNull( $out['cost'] );
+		$this->assertNull( $out['margin'] );
+		$this->assertNull( $out['margin_pct'] );
+	}
+
+	/**
 	 * A cost that rounds to 0 is without cost.
 	 */
 	public function test_cost_rounding_to_zero_is_without_cost(): void {
