@@ -17,6 +17,13 @@ function newestOrder(): { id: number; status: string } {
 	return { id: Number( id ), status: status ?? '' };
 }
 
+/** Deletes the orders made after `afterId`, so the checkouts below leave no order on the Orders tab for the specs that follow. */
+function deleteOrdersAfter( afterId: number ): void {
+	wp(
+		`eval 'foreach ( wc_get_orders( array( "limit" => -1, "return" => "ids", "type" => "shop_order" ) ) as $id ) { if ( $id > ${ afterId } ) { $o = wc_get_order( $id ); if ( $o ) { $o->delete( true ); } } }'`
+	);
+}
+
 function eventLog(): string {
 	return wp( `eval 'echo wp_json_encode( \\Performant\\DropshippingGuard\\Core\\Events::recent( 100 ) );'` );
 }
@@ -33,9 +40,12 @@ test.describe( 'Checkout', () => {
 	let gateway = '';
 	let checkoutPage = '';
 	let comingSoon = '';
+	let lastOrderBefore = 0;
 
 	test.beforeAll( async ( { requestUtils } ) => {
 		testsCli( SEED + ' up' );
+		// No order yet reads as 0 (an empty id is NaN).
+		lastOrderBefore = newestOrder().id || 0;
 		const current = await requestUtils.rest( { path: '/wc/v3/payment_gateways/cod' } );
 		gateway = String( current.enabled );
 		await requestUtils.rest( { method: 'PUT', path: '/wc/v3/payment_gateways/cod', data: { enabled: true } } );
@@ -49,6 +59,8 @@ test.describe( 'Checkout', () => {
 		await requestUtils.rest( { method: 'PUT', path: '/wc/v3/payment_gateways/cod', data: { enabled: gateway === 'true' } } );
 		wp( `option update woocommerce_checkout_page_id ${ checkoutPage }` );
 		wp( `option update woocommerce_coming_soon ${ comingSoon || 'no' }` );
+		// The orders the two checkouts placed: the admin-visual spec expects only its own order on the Orders tab.
+		deleteOrdersAfter( lastOrderBefore );
 		testsCli( SEED + ' down' );
 	} );
 
