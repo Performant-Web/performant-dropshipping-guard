@@ -38,6 +38,18 @@ const ORDER_VIEWS = {
 };
 
 const HEADER_PRODUCTS_BELOW_COST = '2 products are priced below cost.';
+// Walk of the status header's table (SPEC §8 F5), one lab state at a time. Each step hides the items
+// that make the higher line match: the two below-cost products are drafted, then the two below-cost
+// orders (A and E) are reviewed, then the sale and the under-minimum product and order (B), and so on.
+// Singular forms are the real text for a count of one; the issue's "<n> orders" template reads the same.
+const HEADER_ORDERS_BELOW_COST_BEFORE = '2 orders were sold below cost and are waiting for your review.';
+const HEADER_ORDERS_BELOW_COST_AFTER = '1 order was sold below cost and is waiting for your review.';
+const HEADER_AMBER_AFTER_ORDERS = [
+	'1 scheduled sale is below cost.', // "Sale poster"
+	'1 product is under your minimum margin.', // "Thin margin mug"
+	'1 order is under your minimum margin.', // order B
+];
+const HEADER_NO_COST_LAST = "1 product has no cost, so it can't be checked."; // "No cost cap"
 
 function count( text: string | null ): number {
 	const match = /\((\d+)\)/.exec( text ?? '' );
@@ -65,6 +77,37 @@ async function orderViewCounts( page: Page ): Promise< Record< string, number > 
 	return out;
 }
 
+function productId( name: string ): number {
+	const sku = `GUARD-${ name.toUpperCase().replace( / /g, '-' ) }`;
+	return Number( testsCli( `wp eval "echo wc_get_product_id_by_sku( '${ sku }' );"` ).trim() );
+}
+
+// Changes the walk makes, so the walk and afterAll can put them back.
+const walkChanges: { drafted: number[]; reviewed: number[] } = { drafted: [], reviewed: [] };
+
+function restoreWalk(): void {
+	for ( const id of walkChanges.drafted.splice( 0 ) ) {
+		testsCli( `wp post update ${ id } --post_status=publish` );
+	}
+	for ( const id of walkChanges.reviewed.splice( 0 ) ) {
+		testsCli( `wp eval "\\$o = wc_get_order( ${ id } ); if ( \\$o ) { \\$o->delete_meta_data( '_perfguard_reviewed' ); \\$o->save(); }"` );
+	}
+}
+
+async function headerText( page: Page ): Promise< string > {
+	await page.goto( `${ SCREEN }&tab=products` );
+	return ( await page.locator( '[data-perfguard-notice]' ).textContent() ) ?? '';
+}
+
+async function markReviewed( page: Page, orderId: number ): Promise< void > {
+	await page.goto( `${ SCREEN }&tab=orders&view=waiting` );
+	await page.getByRole( 'link', { name: `#${ orderId }` } ).click();
+	const box = page.locator( '#perfguard-margin' );
+	await box.getByRole( 'button', { name: 'Mark as reviewed' } ).click();
+	await expect( box ).toContainText( 'Reviewed' );
+	walkChanges.reviewed.push( orderId );
+}
+
 // The products are saved by the seed, which starts a check of its own. Wait for it to end, then run a full check.
 async function runFullCheck( page: Page ): Promise< void > {
 	const button = page.getByRole( 'button', { name: 'Check all products' } ).first();
@@ -80,7 +123,7 @@ async function runFullCheck( page: Page ): Promise< void > {
 }
 
 test.describe( 'Accuracy: counts against the guard lab', () => {
-	test.describe.configure( { timeout: 240_000 } );
+	test.describe.configure( { timeout: 360_000 } );
 	let orderIds: Record< string, number > = {};
 
 	test.beforeAll( () => {
@@ -89,6 +132,8 @@ test.describe( 'Accuracy: counts against the guard lab', () => {
 	} );
 
 	test.afterAll( () => {
+		// Product statuses and reviews the walk changed go back first; the lab's orders are deleted after.
+		restoreWalk();
 		// Deleting the lab's orders also removes the review made in the last test.
 		testsCli( `${ ORDERS } down` );
 		testsCli( `${ SEED } down` );
@@ -117,6 +162,50 @@ test.describe( 'Accuracy: counts against the guard lab', () => {
 		const counts = await productViewCounts( page );
 		const perStatus = counts.below_cost + counts.sale_below_cost + counts.under_min + counts.no_cost + counts.ok;
 		expect( perStatus ).toBe( published );
+	} );
+
+	test( 'the status header walks down its table, one lab state at a time', async ( { page } ) => {
+		await runFullCheck( page );
+		try {
+			// 1. Full lab: the red products line (asserted above too).
+			expect( await headerText( page ) ).toContain( HEADER_PRODUCTS_BELOW_COST );
+
+			// 2. The two below-cost products drafted: the red orders line, with orders A and E waiting.
+			for ( const name of [ 'Free sample', 'Below cost tee' ] ) {
+				const id = productId( name );
+				walkChanges.drafted.push( id );
+				testsCli( `wp post update ${ id } --post_status=draft` );
+			}
+			expect( await headerText( page ) ).toContain( HEADER_ORDERS_BELOW_COST_BEFORE );
+			await markReviewed( page, orderIds[ 'A below cost' ] );
+			expect( await headerText( page ) ).toContain( HEADER_ORDERS_BELOW_COST_AFTER );
+			// The header number and the Orders tab's Waiting for review view both drop by one.
+			expect( ( await orderViewCounts( page ) ).waiting ).toBe( ORDER_VIEWS.waiting - 1 );
+
+			// 3. The other below-cost order reviewed: the amber line names the sale, the product and order under the minimum.
+			await markReviewed( page, orderIds[ 'E free line' ] );
+			const amber = await headerText( page );
+			expect( amber ).not.toContain( 'waiting for your review' );
+			for ( const line of HEADER_AMBER_AFTER_ORDERS ) {
+				expect( amber ).toContain( line );
+			}
+
+			// 4. The sale and the under-minimum product drafted, order B reviewed: only the no-cost line is left.
+			for ( const name of [ 'Sale poster', 'Thin margin mug' ] ) {
+				const id = productId( name );
+				walkChanges.drafted.push( id );
+				testsCli( `wp post update ${ id } --post_status=draft` );
+			}
+			await markReviewed( page, orderIds[ 'B under min' ] );
+			const last = await headerText( page );
+			expect( last ).toContain( HEADER_NO_COST_LAST );
+			for ( const line of HEADER_AMBER_AFTER_ORDERS ) {
+				expect( last ).not.toContain( line );
+			}
+		} finally {
+			// Put the lab back for the Orders test, whether the walk passed or not.
+			restoreWalk();
+		}
 	} );
 
 	test( 'the Orders tab views show the lab counts, and Mark as reviewed moves them', async ( { page } ) => {
