@@ -226,8 +226,8 @@ test.describe( 'Conflict: ALD, AliNext and Cost of Goods for WooCommerce active'
 		expect( result.theirs, 'their cost is still set, and differs' ).toBe( '60' );
 		// 50 against WooCommerce's 30 is a 40% margin, "ok"; against their 60 it would be "below_cost".
 		expect( result.status ).toBe( 'ok' );
-		if ( result.margin !== '' ) {
-			expect( Number( result.margin ) ).toBeCloseTo( 40, 0 );
-		}
+		// The fixture always has a price and a cost, so the margin is never legitimately empty.
+		expect( result.margin, 'margin must be set for a product with a price and a cost' ).not.toBe( '' );
+		expect( Number( result.margin ) ).toBeCloseTo( 40, 0 );
 	} );
 } );
