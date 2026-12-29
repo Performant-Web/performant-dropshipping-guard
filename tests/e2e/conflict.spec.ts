@@ -30,22 +30,43 @@ const COG_SKU = 'GUARD-CONFLICT-COG'; // The lab's prefix, so its teardown remov
 
 type Installed = Record< string, { status: string; version: string } >;
 
+const THEIR_SLUGS = PLUGINS.map( ( p ) => p.slug ).join( ',' );
+
+/**
+ * The three plugins' status and version. Read with the three skipped: with one of them loaded, WP-CLI's
+ * `plugin list` and `plugin get` print nothing (exit 0). Skipping them changes neither value.
+ */
 function installedPlugins(): Installed {
-	// One plugin at a time, stderr merged: with the three active, `wp plugin list` prints nothing to the spec.
+	const json = testsCli( `wp plugin list --skip-plugins=${ THEIR_SLUGS } --fields=name,status,version --format=json` );
 	const out: Installed = {};
-	for ( const { slug } of PLUGINS ) {
-		const status = wpLast( `wp plugin get ${ slug } --field=status` );
-		if ( /^(active|inactive)$/.test( status ) ) {
-			out[ slug ] = { status, version: wpLast( `wp plugin get ${ slug } --field=version` ) };
+	for ( const row of JSON.parse( json.trim() || '[]' ) as { name: string; status: string; version: string }[] ) {
+		if ( PLUGINS.some( ( p ) => p.slug === row.name ) ) {
+			out[ row.name ] = { status: row.status, version: row.version };
 		}
 	}
 	return out;
 }
 
 /**
- * WP-CLI's last line of output. With the three active, WP-CLI prints nothing when its stderr is not
- * merged into stdout, so stderr is merged and only the last line, the command's own, is read.
+ * Install the pinned version. wordpress.org has no versioned zip for some releases (woo-alidropship 2.2.9 and
+ * ali2woo-lite 3.7.8 answer 404 on the day of the PR, though each is the current release), so the latest is
+ * the fallback; the version that ran is written to the test's annotations. A copy already installed, as in
+ * the sandbox whose site has no internet, is used as it is.
  */
+function install( plugin: ( typeof PLUGINS )[ number ] ): string {
+	if ( installedPlugins()[ plugin.slug ] ) {
+		return installedPlugins()[ plugin.slug ].version;
+	}
+	let out = testsCli( `wp plugin install ${ plugin.slug } --version=${ plugin.version } 2>&1 || true` );
+	if ( ! installedPlugins()[ plugin.slug ] ) {
+		out += testsCli( `wp plugin install ${ plugin.slug } 2>&1 || true` );
+	}
+	const installed = installedPlugins()[ plugin.slug ];
+	expect( installed, `${ plugin.name } could not be installed from wordpress.org:\n${ out }` ).toBeDefined();
+	return installed.version;
+}
+
+/** WP-CLI's last line of output, stderr merged. */
 function wpLast( command: string ): string {
 	const lines = testsCli( `${ command } 2>&1 || true` ).trim().split( '\n' );
 	return lines[ lines.length - 1 ].trim();
@@ -85,6 +106,7 @@ test.describe( 'Conflict: ALD, AliNext and Cost of Goods for WooCommerce active'
 	test.describe.configure( { mode: 'serial', timeout: 300_000 } );
 
 	let before: Installed = {};
+	let muDirExisted = true;
 	let labStatuses: Record< string, string > = {};
 	let orderId = 0;
 	let cogProductId = 0;
@@ -92,12 +114,11 @@ test.describe( 'Conflict: ALD, AliNext and Cost of Goods for WooCommerce active'
 	test.beforeAll( async ( { browser } ) => {
 		test.setTimeout( 300_000 );
 		before = installedPlugins();
+		muDirExisted = testsCli( 'test -d wp-content/mu-plugins && echo yes || true' ).trim() === 'yes';
 		for ( const plugin of PLUGINS ) {
-			if ( before[ plugin.slug ]?.version === plugin.version ) {
-				continue;
-			}
-			const out = testsCli( `wp plugin install ${ plugin.slug } --version=${ plugin.version } --force 2>&1 || true` );
-			expect( installedPlugins()[ plugin.slug ]?.version, `${ plugin.name } ${ plugin.version } could not be installed:\n${ out }` ).toBe( plugin.version );
+			const version = install( plugin );
+			test.info().annotations.push( { type: 'conflict plugin', description: `${ plugin.slug } ${ version } (pinned ${ plugin.version })` } );
+			console.log( `conflict plugin: ${ plugin.slug } ${ version } (pinned ${ plugin.version })` );
 		}
 
 		// The lab's results before the three are active.
@@ -121,7 +142,10 @@ test.describe( 'Conflict: ALD, AliNext and Cost of Goods for WooCommerce active'
 
 	test.afterAll( async ( { requestUtils } ) => {
 		testsCli( `rm -f ${ MU_PLUGIN } ${ QUERY_LOG }` );
-		testsCli( `wp plugin deactivate ${ PLUGINS.map( ( p ) => p.slug ).join( ' ' ) } 2>&1 || true` );
+		if ( ! muDirExisted ) {
+			testsCli( 'rmdir wp-content/mu-plugins 2>/dev/null || true' );
+		}
+		testsCli( `wp plugin deactivate ${ PLUGINS.map( ( p ) => p.slug ).join( ' ' ) } --skip-plugins=${ THEIR_SLUGS } 2>&1 || true` );
 		for ( const plugin of PLUGINS ) {
 			if ( ! before[ plugin.slug ] ) {
 				testsCli( `wp plugin delete ${ plugin.slug } 2>&1 || true` );
