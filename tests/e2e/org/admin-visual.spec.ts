@@ -20,8 +20,9 @@ const RTL_PLUGIN = `${ MU_DIR }/perfguard-rtl.php`;
 // Pixels that change from run to run: the diagnostics block (built only on request, masked in case it
 // is open), the order number (the lab's IDs differ on each run), the order and reviewed date columns,
 // and the progress line, which shows "0 of 0" for as long as the CLI check's job record lingers, so
-// its presence is timing, not the screen.
-const DYNAMIC = [ '.perfguard-diagnostics', 'td.column-order', 'td.column-date', 'td.column-reviewed', '[data-perfguard-progress]' ];
+// its presence is timing, not the screen. The admin menu is masked too: WooCommerce's badges on it
+// (setup tasks, processing orders, payments) count things that are not ours and change between runs.
+const DYNAMIC = [ '#adminmenu', '.perfguard-diagnostics', 'td.column-order', 'td.column-date', 'td.column-reviewed', '[data-perfguard-progress]' ];
 
 /** The mu-plugins folder's listing, or 'absent' when the folder does not exist yet. */
 function muPlugins(): string {
