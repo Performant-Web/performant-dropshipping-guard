@@ -3,7 +3,7 @@ import { testsCli, wpCli } from '../utils/debug-log';
 
 // Org pain suite, admin visual (QUALITY §3, design-guidance 12): our three tabs, left-to-right and
 // right-to-left, after a full check of the guard lab so each tab shows rows and the status header is red.
-// The baselines are committed under admin-visual.spec.ts-snapshots/ and made by the visual-baselines
+// The baselines are committed under tests/e2e/admin-visual.spec.ts-snapshots/ and made by the visual-baselines
 // workflow (the update-baselines label); CI compares them only in the dev image.
 const SCREEN = '/wp-admin/admin.php?page=performant-dropshipping-guard';
 const TABS = [
