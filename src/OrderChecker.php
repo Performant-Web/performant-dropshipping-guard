@@ -19,9 +19,11 @@ use WC_Order_Item_Product;
  */
 final class OrderChecker {
 
-	private const STATUS   = '_perfguard_status';
-	private const REVIEWED = '_perfguard_reviewed';
-	private const RESULTS  = array( '_perfguard_revenue', '_perfguard_cost', '_perfguard_margin', '_perfguard_margin_pct' );
+	// EXTRA_ORDER is the owner's input, not a result: "Check again" must leave it in place.
+	private const STATUS      = '_perfguard_status';
+	private const REVIEWED    = '_perfguard_reviewed';
+	private const EXTRA_ORDER = '_perfguard_extra_order';
+	private const RESULTS     = array( '_perfguard_revenue', '_perfguard_cost', '_perfguard_margin', '_perfguard_margin_pct' );
 
 	/**
 	 * Check one order.
@@ -185,7 +187,9 @@ final class OrderChecker {
 			),
 			$d
 		);
-		return Money::round( (float) apply_filters( 'perfguard_extra_cost', $sum, $order ), $d );
+		// The typed amount is already in the store currency, so it is added unconverted (SPEC F12).
+		$typed = (float) $order->get_meta( self::EXTRA_ORDER, true, 'edit' );
+		return Money::round( (float) apply_filters( 'perfguard_extra_cost', $sum + $typed, $order ), $d );
 	}
 
 	/**
