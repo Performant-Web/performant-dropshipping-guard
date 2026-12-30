@@ -90,7 +90,7 @@ The importers are the plugins these stores already run; this plugin works beside
 | Order cost and profit options: a share of shipping, fees (the row marked later) | **v0.2:** two switches, "Count shipping charged as revenue" and "Count fees charged as revenue", both off, so v0.1 results stay as they are until the owner turns them on | F8 |
 | Extra costs: fixed or percentage on every order, per order, by payment gateway, by shipping method (the row marked later) | **v0.2:** up to 20 rules the owner writes, each a fixed amount, a percentage or both, for every order, for a payment gateway or for a shipping method | F7 |
 | Extra costs from order meta; import costs from other product meta | not doing in v0.2: both read another plugin's data (Must never 7); under "Decisions for Mike" in the PR | — |
-| Extra cost typed on one order | not doing in v0.2: it needs a new order meta key, which changes what uninstall deletes; under "Decisions for Mike" in the PR | — |
+| Extra cost typed on one order | **v0.3:** a field on the order box, stored as one new order meta key that uninstall deletes unless "Keep data" is on (decided on #205) | F12 |
 | Multi-currency rates (their paid version) | **v0.2:** a rate the owner types for each currency, applied to an order's revenue; no rate is fetched | F9 |
 | Analytics integration (the row marked later) | **v0.2:** one report in WooCommerce's Analytics, from the results we already store | F11 |
 
@@ -149,7 +149,11 @@ v0.2 is written now from what v0.1 marks later. The release that carries this sc
 | A Margin column in WooCommerce's products and orders lists (F10) | **v0.2** |
 | A margin report in WooCommerce's Analytics (F11) | **v0.2** |
 
-**Not in v0.2 (decided in the PR that wrote this section):** costs read from another plugin's meta or from order meta (§6.7); a cost typed on one order (a new meta key, so a change to uninstall). Pro candidates stay where they are.
+**Not in v0.2 (decided in the PR that wrote this section):** costs read from another plugin's meta or from order meta (§6.7); a cost typed on one order (a new meta key, so a change to uninstall), which v0.3 takes (F12). Pro candidates stay where they are.
+
+### Scope in v0.3
+
+v0.3 is one feature, decided on #205 (the recommended answer, confirmed by Mike on 2026-12-30): **an extra cost typed on one order (F12)**. It adds one order meta key, `_perfguard_extra_order`, which uninstall deletes unless "Keep data" is on (§9, §14). It reads no data of another plugin (§6.7) and stores no customer data (§6.6). Everything else in §6 still holds, and the Pro candidates stay where they are.
 
 ## 8. User flows and acceptance criteria
 
@@ -423,6 +427,32 @@ Two switches on the Settings tab, section "Order profit": "Count shipping charge
 - [ ] Given a user without the capability, then the route answers 403 and the script is not enqueued.
 - [ ] Given any other admin screen or the Analytics screen with the report not opened, then no script of ours loads on it except on the Analytics screen.
 
+**F12 An extra cost typed on one order (v0.3).** Code: `Admin\OrderBox` (the field), `Rest` (`POST /orders/<id>/extra`), `OrderChecker` (adds the amount to X). No new class.
+
+*The field.* The order box (F4) gets "Extra cost for this order", in the store currency, 0 to 100,000, up to the store's decimals; an empty field means 0. It is shown only on an order whose status is in `perfguard_check_statuses`, the same rule as the check buttons (F3); on any other order it is not shown. The owner saves it with its own button, "Save extra cost".
+
+*Storage.* One order meta key, `_perfguard_extra_order`, holds the amount only, written through the order object like the other result keys (§9). It is removed on uninstall unless "Keep data" is on (§14). It stores nothing about a customer (§6.6).
+
+*In the order check.* The amount is added to X of F7 before the filter `perfguard_extra_cost`, so it counts the same way a rule does: C′ = C + X, and M = R − C′. It is added only when the result is not `no_cost` or `other_currency`, as F7 says.
+
+*Not recalculated.* Saving the amount changes no stored result; it applies to "Check again" and to orders checked from then on (the same rule as F3 and F7). The box shows it inside "Extra costs <X>" (F7).
+
+*States.*
+
+| State | Shown |
+| --- | --- |
+| Nothing typed | the field is empty and counts as 0 |
+| Invalid value (negative, above 100,000, or more decimals than the store allows) | the route answers 400 `perfguard_invalid` with `extra_order`; nothing is saved |
+| Order whose status is not in `perfguard_check_statuses` | the route answers 409 `perfguard_not_checkable`; the field is not shown |
+| Not allowed | 403 or 401 as everywhere; the field is not shown |
+
+- [ ] Given an order of 50.00 total with one line 50.00 at cost 30.00, and "Extra cost for this order" of 4.00, when "Check again" runs, then X is 4.00, C′ is 34.00 and M is 16.00.
+- [ ] Given the amount saved on a checked order, then the stored `_perfguard_cost` and `_perfguard_margin` are unchanged until "Check again".
+- [ ] Given the values −1, 100,000.01, and 1.005 on a store with 2 decimals, then each answers 400 `perfguard_invalid` with `extra_order`, and nothing is saved.
+- [ ] Given an order with no line cost and an amount of 4.00, then the status is `no_cost` and X is not added.
+- [ ] Given a user without the capability, then the route answers 403 and the field is not shown.
+- [ ] Given uninstall with "Keep data" off, then `_perfguard_extra_order` is gone from the posts storage and the HPOS order meta table; with it on, the key stays.
+
 ## 9. Design
 
 - **Components** (19, one job each; CORE excluded): `Lifecycle` (requirements, compatibility declarations, activation, migrations, uninstall's site walk, privacy text), `Uninstall` (uninstall's direct deletes: Action Scheduler rows, HPOS order meta, the Screen Options user meta), `Cogs` (every call to WooCommerce's cost API and the feature check), `Money` (price excl. tax, margin, rounding, suggested price), `Rules\ProductRules` (the F1 table), `Rules\OrderRules` (the F3 table), `ProductChecker` (check one item, write its meta), `OrderChecker` (check one order, write its meta, fire the action), `Listeners` (product, status, tax, setting and feature hooks into the checkers and the pending set), `Jobs` (`CheckJob` and the daily schedule on CORE C5), `Settings`, `Admin\Screen` (the shell and the three tabs), `Admin\ProductsTable`, `Admin\OrdersTable`, `Admin\OrderBox`, `Status` (header, counts, Site Health, diagnostics content), `Rest`, `RestMeta` (removes our meta from WooCommerce's REST responses and webhook payloads, §13), `Cli` (with its helper `CliQueries`: the listing queries and rows).
@@ -434,6 +464,7 @@ Two switches on the Settings tab, section "Order profit": "Count shipping charge
 | Product results: `_perfguard_status`, `_perfguard_price_ex`, `_perfguard_cost`, `_perfguard_margin_pct`, `_perfguard_sort` | product and variation meta (posts storage), through the product object | none | yes unless "Keep data" |
 | Order results: `_perfguard_status`, `_perfguard_revenue`, `_perfguard_cost`, `_perfguard_margin`, `_perfguard_margin_pct`, `_perfguard_checked`, `_perfguard_reviewed` | order meta through the order object (the HPOS meta table, or post meta with the posts storage) | none | yes unless "Keep data" |
 | Settings: `min_margin` (string, 0 to 95, 2 decimals), `daily` (bool) | option `perfguard_settings` (autoload off; one array) | `0`, on | yes unless "Keep data" |
+| Extra cost typed on one order (v0.3, F12): `_perfguard_extra_order` | order meta through the order object (the HPOS meta table, or post meta with the posts storage); an amount only | none | yes unless "Keep data" |
 | Keep data on uninstall | option `perfguard_keep_data` (autoload off) | off | yes |
 | Schema version | option `perfguard_version` (autoload on; CORE C12) | set on activation | yes unless "Keep data" |
 | Run state: last full check's time, checked and skipped counts, and error; whether a restart is requested | option `perfguard_state` (autoload off) | empty | yes |
@@ -499,6 +530,7 @@ A settings array stored by v0.1 lacks these keys; each read falls back to its de
 | `src/Admin/ListColumns.php` | F10 | administrator, shop_manager, a role with `edit_shop_orders` only (column hidden) |
 | `src/Admin/AnalyticsReport.php`, `src/Rest.php` | F11 | administrator, shop_manager, subscriber and logged-out (refused) |
 | `src/Settings.php`, `src/Admin/Screen.php` | F7, F8, F9, F10 | administrator, shop_manager |
+| `src/Admin/OrderBox.php`, `src/Rest.php`, `src/OrderChecker.php` | F12 (v0.3) | customer (checkout), administrator, shop_manager (field hidden without the capability) |
 
 ## 10. Performance budget
 
@@ -524,6 +556,7 @@ A settings array stored by v0.1 lacks these keys; each read falls back to its de
 | Settings tab | 12 queries of ours or fewer | as §10 |
 | `GET /report` | 8 queries of ours or fewer; at most 5,000 orders and 92 days; under 500 ms (nightly) on the large fixture | large fixture |
 | `assets/analytics.js` | 8 KB or less gzipped, on the Analytics screen only | the build's size check; the org suite's asset check |
+| `POST /orders/<id>/extra` (v0.3, F12) | 6 queries of ours or fewer; no HTTP request; no check runs in it | as §10, on the save request |
 | Autoloaded options | unchanged: `perfguard_version` only | autoload test |
 
 ## 11. Compatibility
@@ -576,8 +609,9 @@ The guard lab gains: orders paid with two gateways and shipped by two methods, a
 | F11 | PHPUnit `RestReportTest`; Playwright `analytics.spec` | every F11 criterion; axe-core clean on the report |
 | Must never 1 | `SnapshotTest` extended to the v0.2 flows | product and order data outside `_perfguard_*` unchanged, the columns, the report and settings saves included |
 | Must never 3 | the request log | no HTTP request from rates, rules, columns or the report |
-| Must never 6 | `OrderCheckerTest` leftover scan | no new order meta key; the stored keys are those of §9 |
+| Must never 6 | `OrderCheckerTest` leftover scan | no new order meta key in v0.2; the stored keys are those of §9 and, from v0.3, `_perfguard_extra_order` (F12) |
 | §14 | the uninstall suite, unchanged | no `perfguard` option and no `_perfguard_` meta left; the new settings go with `perfguard_settings` |
+| F12 (v0.3) | PHPUnit `Rules/ExtraCostsTest`, `OrderCheckerTest` (extra cost on one order); Playwright `order-box.spec` (HPOS on, sync on, posts storage) | every F12 criterion; the uninstall suite with `_perfguard_extra_order` set, with and without "Keep data" |
 
 Edge cases to test, each with its expected result: a percentage rule on an order whose total is 0 (amount is the fixed part only); a gateway id with capital letters or spaces (refused); a shipping rule on an order with two shipping lines of the same method (applied once); a fee line only, no shipping, with "fees" on (R gains the fee); a refund after the check (unchanged); the rate saved with six decimals and a line of 0.01; a rule that outlives its gateway; the sort on a store of 5,000 products where 1 has a result (all 5,000 listed); the report on a range with a deleted order (the order is skipped); a request to the report with an end date before the start (400 `perfguard_invalid`).
 
@@ -588,6 +622,7 @@ Edge cases to test, each with its expected result: a percentage rule on an order
 - **Personal data stored:** none. The order meta holds amounts, a status, and the times of the check and of "Mark as reviewed", not who pressed it. The event log (option `perfguard_events`, 30 days, at most 1,000 entries) holds order numbers and our own codes. WooCommerce's own exporter and eraser cover the order; when WooCommerce anonymises an order, our amounts carry nothing personal. So no exporter or eraser is registered; `Lifecycle` registers privacy-policy text (CORE C13) saying the plugin stores cost and margin figures about products and orders and nothing about customers, and contacts no outside service.
 - **Security beyond STANDARDS §3:** every route and the box check `manage_woocommerce` (filterable) and the REST nonce; the order and product ids in routes are checked to be what the route expects before anything is read. Costs and margins are never shown on a page a customer can reach. Our meta keys are removed from WooCommerce's own REST responses and webhook payloads for products, variations and orders (filters `woocommerce_rest_prepare_product_object`, `woocommerce_rest_prepare_product_variation_object`, `woocommerce_rest_prepare_shop_order_object`), so they are never sent to an address the owner set for something else.
 
+- **v0.3:** no new personal data. The extra cost typed on an order is an amount in our own meta key (F12); the REST strip above covers `_perfguard_extra_order` with the other keys, and no outside request is made.
 - **v0.2:** no new personal data and no outside request. Settings hold amounts, rates and gateway or shipping-method ids, which are store configuration, not customer data. The columns and the report show stored results to users with the capability only.
 
 ## 14. Install, upgrade, deactivate, uninstall
@@ -595,10 +630,11 @@ Edge cases to test, each with its expected result: a percentage rule on an order
 - **Activate:** the requirement check; sets `perfguard_version` when absent; adds the default settings only when `perfguard_settings` is absent, so a reactivation, or a reinstall after "Keep data", keeps the owner's settings; schedules the daily check; starts a full check when Cost of Goods Sold is on. Makes no request and shows no notice.
 - **Upgrade:** versioned, idempotent migrations keyed on `perfguard_version` (CORE C12); v0.1 is the first version.
 - **Deactivate:** unschedules the daily check and stops `CheckJob`. Keeps everything else. The order box and our screen disappear with the plugin; WooCommerce's own data is untouched.
-- **Uninstall:** deletes every option of §9, the scheduled jobs and the event log; deletes our meta keys from products, variations and orders in the posts storage with `delete_post_meta_by_key()`, and from the HPOS order meta table (the table WooCommerce names `{prefix}wc_orders_meta`, when it exists, whether or not WooCommerce is active) with one prepared `DELETE … WHERE meta_key IN (…)` per batch of 10,000 rows, because loading every order to delete seven keys would not finish on a large store. With "Keep data" ticked, the product and order results, the settings, `perfguard_version` and the event log stay; scheduled jobs, run state and the pending set are removed. The scheduled jobs are our Action Scheduler actions of every status (pending, in progress, complete, failed, canceled) and our `perfguard` group row; Action Scheduler has no call to delete a group, so that one row, which exists only because we scheduled into it, goes with a prepared delete on its slug once our actions are gone. This is our data, not another plugin's (§6.7). The Screen Options row counts (user meta `perfguard_products_per_page`, `perfguard_orders_per_page`) go too, unless Keep data is on.
+- **Uninstall:** deletes every option of §9, the scheduled jobs and the event log; deletes our meta keys from products, variations and orders in the posts storage with `delete_post_meta_by_key()`, and from the HPOS order meta table (the table WooCommerce names `{prefix}wc_orders_meta`, when it exists, whether or not WooCommerce is active) with one prepared `DELETE … WHERE meta_key IN (…)` per batch of 10,000 rows, because loading every order to delete seven keys would not finish on a large store. With "Keep data" ticked, the product and order results (and `_perfguard_extra_order`, F12), the settings, `perfguard_version` and the event log stay; scheduled jobs, run state and the pending set are removed. The scheduled jobs are our Action Scheduler actions of every status (pending, in progress, complete, failed, canceled) and our `perfguard` group row; Action Scheduler has no call to delete a group, so that one row, which exists only because we scheduled into it, goes with a prepared delete on its slug once our actions are gone. This is our data, not another plugin's (§6.7). The Screen Options row counts (user meta `perfguard_products_per_page`, `perfguard_orders_per_page`) go too, unless Keep data is on.
 - **Multisite:** as §11; uninstall walks the sites 100 at a time. User meta is shared by the network, so the row counts are deleted once, after the walk, and stay if any site has Keep data on.
 
 - **v0.2 upgrade and uninstall:** no migration (§9a: a missing key reads as its default) and no change to uninstall (no new option, no new meta key).
+- **v0.3 upgrade and uninstall:** no migration (a missing `_perfguard_extra_order` means no extra cost). Uninstall deletes `_perfguard_extra_order` with the other order results, from the posts storage and the HPOS order meta table, unless "Keep data" is on; it adds no option.
 
 ## 15. Open questions
 
