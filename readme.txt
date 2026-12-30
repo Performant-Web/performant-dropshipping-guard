@@ -19,6 +19,7 @@ Performant Dropshipping Guard is for a dropshipping store that keeps its costs i
 * Every published simple product and variation: priced below cost, a scheduled sale below cost, under your minimum margin, or no cost entered.
 * Every order when it becomes Processing, On hold or Completed: sold below cost, under your minimum margin, or no cost recorded.
 * Extra costs you write, up to 20 rules: a fixed amount, a percentage or both, for every order, for a payment gateway or for a shipping method. They are taken off each order's margin.
+* An extra cost you type on one order, on its Margin box, for a supplier charge that only that order has. It is taken off that order's margin when you press Check again.
 * Shipping and fees charged to the customer, counted as revenue only when you switch on "Count shipping charged as revenue" or "Count fees charged as revenue". Both are off by default.
 * Orders in another currency, checked at a rate you type for each currency (up to 20). No rate is fetched.
 
@@ -57,7 +58,7 @@ Its cost is 0 or empty. A missing cost is never treated as zero, so the product 
 
 = How is the margin worked out? =
 
-For a product: the price excluding tax at your store's base address, and the margin as a percentage of that price. For an order: the product lines excluding tax, after discounts; shipping and fees charged are counted only when their switch is on ("Count shipping charged as revenue" and "Count fees charged as revenue", both off by default); your extra-cost rules are subtracted; an order in another currency is converted at the rate you set, and without a rate it is not checked.
+For a product: the price excluding tax at your store's base address, and the margin as a percentage of that price. For an order: the product lines excluding tax, after discounts; shipping and fees charged are counted only when their switch is on ("Count shipping charged as revenue" and "Count fees charged as revenue", both off by default); your extra-cost rules are subtracted, with any extra cost you typed on that order; an order in another currency is converted at the rate you set, and without a rate it is not checked.
 
 = Does it fetch exchange rates? =
 

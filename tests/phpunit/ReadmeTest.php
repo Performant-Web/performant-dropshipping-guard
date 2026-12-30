@@ -72,6 +72,19 @@ class ReadmeTest extends WP_UnitTestCase {
 		$this->assertStringNotContainsString( 'Shipping and fees are not counted', $this->readme() );
 	}
 
+	public function test_description_names_the_order_extra_cost(): void {
+		$this->assertStringContainsString( 'An extra cost you type on one order', $this->section( 'Description' ) );
+	}
+
+	public function test_faq_margin_names_the_order_extra_cost(): void {
+		$this->assertStringContainsString( 'with any extra cost you typed on that order', $this->section( 'Frequently Asked Questions' ) );
+	}
+
+	public function test_external_services_and_privacy_are_unchanged_by_the_order_extra_cost(): void {
+		$this->assertSame( 'This plugin does not connect to any outside service. It sends nothing to its authors.', trim( $this->section( 'External services' ) ) );
+		$this->assertStringNotContainsString( 'extra cost', strtolower( $this->section( 'Privacy' ) ) );
+	}
+
 	public function test_faq_says_no_exchange_rate_is_fetched(): void {
 		$this->assertStringContainsString( 'Does it fetch exchange rates?', $this->section( 'Frequently Asked Questions' ) );
 	}
