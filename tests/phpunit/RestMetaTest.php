@@ -251,6 +251,18 @@ class RestMetaTest extends WP_UnitTestCase {
 		$this->assert_hides_ours( $order, $data );
 	}
 
+	public function test_an_order_with_an_extra_cost_has_no_extra_order_key_through_the_rest_api(): void {
+		$ids = $this->lab_checked();
+		OrderChecker::check( $ids['C ok'] );
+		$order = wc_get_order( $ids['C ok'] );
+		$order->update_meta_data( '_perfguard_extra_order', '5.00' );
+		$order->save_meta_data();
+		$data = rest_do_request( new WP_REST_Request( 'GET', '/wc/v3/orders/' . $ids['C ok'] ) )->get_data();
+
+		$this->assertArrayHasKey( 'meta_data', $data, 'The read was refused: check the user and roles.' );
+		$this->assertNotContains( '_perfguard_extra_order', array_column( $data['meta_data'], 'key' ) );
+	}
+
 	public function test_an_order_read_through_the_rest_api_has_no_our_keys_with_hpos(): void {
 		if ( ! class_exists( CustomOrdersTableController::class ) ) {
 			$this->markTestSkipped( 'HPOS is not available.' );

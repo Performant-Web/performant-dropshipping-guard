@@ -20,7 +20,7 @@ class LifecycleTest extends WP_UnitTestCase {
 	private const PER_PAGE = array( 'perfguard_products_per_page', 'perfguard_orders_per_page' );
 
 	private const OPTIONS = array( 'perfguard_settings', 'perfguard_keep_data', 'perfguard_version', 'perfguard_state', 'perfguard_pending', 'perfguard_events', 'perfguard_jobs', 'perfguard_joblock_check' );
-	private const META    = array( '_perfguard_status', '_perfguard_price_ex', '_perfguard_cost', '_perfguard_margin_pct', '_perfguard_sort', '_perfguard_revenue', '_perfguard_margin', '_perfguard_checked', '_perfguard_reviewed' );
+	private const META    = array( '_perfguard_status', '_perfguard_price_ex', '_perfguard_cost', '_perfguard_margin_pct', '_perfguard_sort', '_perfguard_revenue', '_perfguard_margin', '_perfguard_checked', '_perfguard_reviewed', '_perfguard_extra_order' );
 
 	public function tear_down() {
 		Lifecycle::stub_wc_version( false );
