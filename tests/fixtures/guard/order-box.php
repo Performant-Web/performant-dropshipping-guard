@@ -1,6 +1,6 @@
 <?php
 /**
- * Test only: `up` creates the lab orders, checks row A as processing and prints its ID; `down` removes them.
+ * Test only: `up` creates the lab orders, checks rows A and C as processing and prints their IDs, space separated; `down` removes them.
  *
  * @package Performant\DropshippingGuard
  */
@@ -16,8 +16,10 @@ if ( 'down' === $perfguard_action ) {
 	return;
 }
 $perfguard_ids = GuardOrders::orders();
-$perfguard_o   = wc_get_order( $perfguard_ids['A below cost'] );
-$perfguard_o->set_status( 'processing' );
-$perfguard_o->save();
-Performant\DropshippingGuard\OrderChecker::check( $perfguard_o->get_id() );
-echo $perfguard_o->get_id(); // phpcs:ignore WordPress.Security.EscapeOutput
+foreach ( array( 'A below cost', 'C ok' ) as $perfguard_name ) {
+	$perfguard_o = wc_get_order( $perfguard_ids[ $perfguard_name ] );
+	$perfguard_o->set_status( 'processing' );
+	$perfguard_o->save();
+	Performant\DropshippingGuard\OrderChecker::check( $perfguard_o->get_id() );
+}
+echo (int) $perfguard_ids['A below cost'] . ' ' . (int) $perfguard_ids['C ok']; // phpcs:ignore WordPress.Security.EscapeOutput

@@ -54,9 +54,15 @@
 		}
 		var action = b.getAttribute( 'data-perfguard-order' );
 		var id = b.getAttribute( 'data-id' );
-		var path = '/orders/' + id + ( 'check' === action ? '/check' : '/review' );
+		var path = '/orders/' + id + '/' + ( 'review' === action || 'unreview' === action ? 'review' : action );
+		var data = { reviewed: 'review' === action };
+		if ( 'check' === action ) {
+			data = null;
+		} else if ( 'extra' === action ) {
+			data = { extra_order: b.parentNode.querySelector( 'input' ).value };
+		}
 		b.disabled = true;
-		call( 'POST', path, 'check' === action ? null : { reviewed: 'review' === action } ).then( reload, function ( e ) {
+		call( 'POST', path, data ).then( reload, function ( e ) {
 			b.disabled = false;
 			notice( b.closest( '.perfguard-box' ), message( e ), true );
 		} );

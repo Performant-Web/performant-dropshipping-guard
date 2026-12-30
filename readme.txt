@@ -105,6 +105,7 @@ The plugin stores cost and margin figures about your products and orders, and th
 * First release. Checks every published product and variation against its Cost of goods: sold below cost, a scheduled sale below cost, under your minimum margin, or no cost entered.
 * Checks every order when it becomes Processing, On hold or Completed, and shows it in a Margin box on the order screen, with Mark as reviewed.
 * Extra costs you write, up to 20 rules: a fixed amount, a percentage or both, for every order, a payment gateway or a shipping method.
+* An extra cost typed on one order, in the Margin box ("Extra cost for this order", Save extra cost). It is counted the next time the order is checked.
 * Shipping and fees charged to the customer can be counted as revenue. Both are off by default.
 * Orders in another currency are checked at a rate you type for each currency, up to 20. No exchange rates are fetched.
 * A Margin column in WooCommerce's products and orders lists, sortable, worst first. It can be turned off in Settings.

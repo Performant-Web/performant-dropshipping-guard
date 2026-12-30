@@ -7,10 +7,11 @@ const ORDER = 'wp eval-file wp-content/plugins/performant-dropshipping-guard/tes
 test.describe( 'Order box', () => {
 	test.describe.configure( { timeout: 180_000 } );
 	let id = '';
+	let ok = '';
 
 	test.beforeAll( () => {
 		testsCli( `${ SEED } up` );
-		id = testsCli( `${ ORDER } up` ).trim();
+		[ id, ok ] = testsCli( `${ ORDER } up` ).trim().split( ' ' );
 	} );
 
 	test.afterAll( () => {
@@ -29,5 +30,23 @@ test.describe( 'Order box', () => {
 		await expect( box ).toContainText( 'Reviewed' );
 		await box.getByRole( 'button', { name: 'Undo' } ).click();
 		await expect( box.getByRole( 'button', { name: 'Mark as reviewed' } ) ).toBeVisible();
+	} );
+
+	test( 'saves the extra cost for one order and counts it on Check again', async ( { page } ) => {
+		await page.goto( `/wp-admin/post.php?post=${ ok }&action=edit` );
+		const box = page.locator( '#perfguard-margin' );
+		const totals = box.locator( '.perfguard-totals' );
+		const field = box.getByLabel( 'Extra cost for this order' );
+		await expect( totals ).toContainText( '30.00' );
+		await expect( totals ).toContainText( '20.00' );
+		await field.fill( '4.00' );
+		await Promise.all( [ page.waitForEvent( 'load' ), box.getByRole( 'button', { name: 'Save extra cost' } ).click() ] );
+		await expect( field ).toHaveValue( '4.00' );
+		await expect( totals ).toContainText( '30.00' );
+		await expect( totals ).toContainText( '20.00' );
+		await box.getByRole( 'button', { name: 'Check again' } ).click();
+		await expect( totals ).toContainText( '34.00' );
+		await expect( totals ).toContainText( '16.00' );
+		await expect( box.locator( '.perfguard-extra' ) ).toContainText( /Extra costs: \D*4\.00/ );
 	} );
 } );

@@ -101,6 +101,7 @@ final class OrderBox {
 	private static function unchecked( WC_Order $order ): void {
 		echo '<p>' . esc_html__( 'Not checked yet. Orders are checked when they become Processing, On hold or Completed.', 'performant-dropshipping-guard' ) . '</p>';
 		if ( self::checkable( $order ) ) {
+			self::extra_field( $order );
 			self::button( $order, 'check', __( 'Check now', 'performant-dropshipping-guard' ) );
 		}
 	}
@@ -139,6 +140,7 @@ final class OrderBox {
 				echo '<p class="perfguard-changed">' . esc_html__( 'Items or settings changed since the check. Press Check again.', 'performant-dropshipping-guard' ) . '</p>';
 			}
 		}
+		self::extra_field( $order );
 		$date = wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), (int) $meta( '_perfguard_checked' ) );
 		/* translators: %s: date and time. */
 		echo '<p>' . esc_html( sprintf( __( 'Checked %s', 'performant-dropshipping-guard' ), (string) $date ) ) . '</p>';
@@ -273,6 +275,28 @@ final class OrderBox {
 	}
 
 	/**
+	 * The extra cost typed on this order (F12); shown on a checkable order to a user with the capability.
+	 *
+	 * @param WC_Order $order Order.
+	 */
+	private static function extra_field( WC_Order $order ): void {
+		if ( ! self::checkable( $order ) || ! current_user_can( Rest::capability() ) ) {
+			return;
+		}
+		$id = 'perfguard-extra-order-' . (int) $order->get_id();
+		/* translators: %s: store currency symbol. */
+		$label = sprintf( __( 'Extra cost for this order (%s)', 'performant-dropshipping-guard' ), html_entity_decode( get_woocommerce_currency_symbol(), ENT_QUOTES, 'UTF-8' ) ); // @phpstan-ignore function.notFound
+		printf(
+			'<p class="perfguard-extra-order"><label for="%1$s">%2$s</label> <input type="text" inputmode="decimal" id="%1$s" class="small-text" value="%3$s"> ',
+			esc_attr( $id ),
+			esc_html( $label ),
+			esc_attr( (string) $order->get_meta( '_perfguard_extra_order', true, 'edit' ) )
+		);
+		self::button( $order, 'extra', __( 'Save extra cost', 'performant-dropshipping-guard' ) );
+		echo '</p>';
+	}
+
+	/**
 	 * Mark as reviewed, or Reviewed <date> with Undo.
 	 *
 	 * @param WC_Order $order    Order.
@@ -302,7 +326,7 @@ final class OrderBox {
 	 * One action button.
 	 *
 	 * @param WC_Order $order  Order.
-	 * @param string   $action check, review or unreview.
+	 * @param string   $action check, review, unreview or extra.
 	 * @param string   $label  Button text.
 	 */
 	private static function button( WC_Order $order, string $action, string $label ): void {

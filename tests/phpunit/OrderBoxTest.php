@@ -229,6 +229,45 @@ class OrderBoxTest extends WP_UnitTestCase {
 		return $this->render( wc_get_order( $id ) );
 	}
 
+	public function test_extra_cost_field_on_checkable_orders_only(): void {
+		$id    = $this->ids['C ok'];
+		$order = wc_get_order( $id );
+		$order->update_meta_data( '_perfguard_extra_order', '4.00' );
+		$order->save_meta_data();
+		foreach ( array( 'processing', 'on-hold', 'completed' ) as $status ) {
+			$html = $this->checked( 'C ok', $status );
+			$this->assertStringContainsString( 'Extra cost for this order', $html, $status );
+			$this->assertStringContainsString( 'Save extra cost', $html, $status );
+			$this->assertStringContainsString( 'inputmode="decimal"', $html, $status );
+			$this->assertMatchesRegularExpression( '/<input[^>]*value="4\.00"/', $html, $status );
+			$this->assertStringContainsString( 'data-perfguard-order="extra" data-id="' . $id . '"', $html, $status );
+			$this->assertLessThan( strpos( $html, 'Checked ' ), strpos( $html, 'Extra cost for this order' ), $status );
+		}
+		$order = wc_get_order( $id );
+		$order->delete_meta_data( '_perfguard_status' );
+		$order->save_meta_data();
+		$html = $this->render( wc_get_order( $id ) );
+		$this->assertStringContainsString( 'Not checked yet.', $html );
+		$this->assertStringContainsString( 'Save extra cost', $html );
+		foreach ( array( 'pending', 'cancelled' ) as $status ) {
+			$html = $this->render( $this->status( $id, $status ) );
+			$this->assertStringNotContainsString( 'Extra cost for this order', $html, $status );
+		}
+		$this->status( $id, 'processing' );
+		$user = new \WP_User( self::factory()->user->create( array( 'role' => 'shop_manager' ) ) );
+		$user->add_cap( 'manage_woocommerce', false );
+		$this->assertFalse( user_can( $user, 'manage_woocommerce' ) ); // phpcs:ignore WordPress.WP.Capabilities.Unknown
+		wp_set_current_user( $user->ID );
+		$html = $this->render( wc_get_order( $id ) );
+		$this->assertStringNotContainsString( 'Extra cost for this order', $html );
+		$this->assertStringNotContainsString( 'Save extra cost', $html );
+	}
+
+	public function test_extra_cost_field_empty_when_none(): void {
+		$html = $this->checked( 'C ok' );
+		$this->assertMatchesRegularExpression( '/<input type="text" inputmode="decimal"[^>]*value=""/', $html );
+	}
+
 	public function test_extra_costs_row(): void {
 		$this->v2( 'extra_rules', array( $this->rule( 'gateway', 'bacs', '0.30', '2.9' ) ) );
 		$html = $this->checked( 'G bacs' );
