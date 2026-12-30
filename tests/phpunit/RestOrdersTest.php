@@ -208,6 +208,92 @@ class RestOrdersTest extends WP_UnitTestCase {
 		}
 	}
 
+	public function test_extra_saves_and_leaves_the_result(): void {
+		$id = $this->to_status( 'A below cost', 'processing' );
+		$this->call( "/orders/$id/check" );
+		$cost   = $this->meta( $id, '_perfguard_cost' );
+		$margin = $this->meta( $id, '_perfguard_margin' );
+		$res    = $this->call( "/orders/$id/extra", array( 'extra_order' => '4.00' ) );
+		$this->assertSame( 200, $res->get_status() );
+		$this->assertSame( array( 'extra_order' => '4.00' ), $res->get_data() );
+		$this->assertSame( '4.00', $this->meta( $id, '_perfguard_extra_order' ) );
+		$this->assertSame( $cost, $this->meta( $id, '_perfguard_cost' ) );
+		$this->assertSame( $margin, $this->meta( $id, '_perfguard_margin' ) );
+	}
+
+	public function test_extra_refuses_bad_values_and_orders(): void {
+		$id = $this->to_status( 'A below cost', 'processing' );
+		foreach ( array( '-1', '100000.01', '1.005', 'abc' ) as $bad ) {
+			$res = $this->call( "/orders/$id/extra", array( 'extra_order' => $bad ) );
+			$this->assertSame( 400, $res->get_status(), $bad );
+			$this->assertSame( 'perfguard_invalid', $res->get_data()['code'] );
+			$this->assertSame( 'extra_order', $res->get_data()['data']['field'] );
+			$this->assertSame( '', $this->meta( $id, '_perfguard_extra_order' ) );
+		}
+		$product_ids = wc_get_products(
+			array(
+				'limit'  => 1,
+				'return' => 'ids',
+			)
+		);
+		$product_id  = (int) $product_ids[0];
+		$pending     = $this->to_status( 'B under min', 'pending' );
+		$res         = $this->call( "/orders/$pending/extra", array( 'extra_order' => '1' ) );
+		$this->assertSame( 409, $res->get_status() );
+		$this->assertSame( 'perfguard_not_checkable', $res->get_data()['code'] );
+		$this->assertSame( 404, $this->call( '/orders/' . $product_id . '/extra', array( 'extra_order' => '1' ) )->get_status() );
+		$refund = wc_create_refund(
+			array(
+				'order_id' => $this->ids['C ok'],
+				'amount'   => 1,
+			)
+		);
+		$this->assertSame( 404, $this->call( '/orders/' . $refund->get_id() . '/extra', array( 'extra_order' => '1' ) )->get_status() );
+
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'subscriber' ) ) );
+		$this->assertSame( 403, $this->call( "/orders/$id/extra", array( 'extra_order' => '1' ) )->get_status() );
+		wp_set_current_user( 0 );
+		$this->assertSame( 401, $this->call( "/orders/$id/extra", array( 'extra_order' => '1' ) )->get_status() );
+	}
+
+	public function test_extra_zero_deletes_and_same_value_writes_nothing(): void {
+		$id = $this->to_status( 'A below cost', 'processing' );
+		$this->call( "/orders/$id/extra", array( 'extra_order' => '2.5' ) );
+		$this->assertSame( '2.50', $this->meta( $id, '_perfguard_extra_order' ) );
+
+		wp_cache_flush();
+		$log     = array();
+		$capture = static function ( $sql ) use ( &$log ) {
+			$log[] = array( $sql, implode( ' ', array_column( ( new \Exception() )->getTrace(), 'class' ) ) );
+			return $sql;
+		};
+		add_filter( 'query', $capture );
+		$res = $this->call( "/orders/$id/extra", array( 'extra_order' => '2.50' ) );
+		remove_filter( 'query', $capture );
+		$this->assertSame( 200, $res->get_status() );
+		$this->assertSame( '2.50', $res->get_data()['extra_order'] );
+		$ours = 0;
+		foreach ( $log as list( $sql, $caller ) ) {
+			$is_ours = false !== strpos( $caller, 'Performant\\DropshippingGuard' );
+			$ours   += $is_ours ? 1 : 0;
+			$this->assertFalse( $is_ours && 1 === preg_match( '/^\s*(INSERT|UPDATE|DELETE)\b/i', $sql ), 'No write of ours: ' . $sql );
+		}
+		// Multisite adds blog-switch reads that the caller trace also attributes to us.
+		if ( ! is_multisite() ) {
+			$this->assertLessThanOrEqual( 6, $ours );
+		}
+
+		foreach ( array( '', '0', '0.00' ) as $zero ) {
+			$this->call( "/orders/$id/extra", array( 'extra_order' => '2.50' ) );
+			$res = $this->call( "/orders/$id/extra", array( 'extra_order' => $zero ) );
+			$this->assertSame( 200, $res->get_status(), $zero );
+			$this->assertSame( array( 'extra_order' => '' ), $res->get_data() );
+			$this->assertSame( '', $this->meta( $id, '_perfguard_extra_order' ) );
+			$keys = wp_list_pluck( wc_get_order( $id )->get_meta_data(), 'key' );
+			$this->assertNotContains( '_perfguard_extra_order', $keys );
+		}
+	}
+
 	public function test_nothing_but_our_meta_changes(): void {
 		foreach ( array_keys( $this->ids ) as $name ) {
 			$this->to_status( $name, 'processing' );

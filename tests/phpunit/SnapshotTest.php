@@ -36,6 +36,25 @@ class SnapshotTest extends WP_UnitTestCase {
 		$this->assertEquals( $before, \GuardLab::snapshot() );
 	}
 
+	public function test_saving_an_extra_on_an_order_changes_nothing_else(): void {
+		$ids = \GuardOrders::orders();
+		foreach ( $ids as $id ) {
+			$order = wc_get_order( $id );
+			$order->set_status( 'processing' );
+			$order->save();
+		}
+		$before = \GuardLab::snapshot();
+		foreach ( $ids as $id ) {
+			$request = new \WP_REST_Request( 'POST', "/performant-guard/v1/orders/$id/extra" );
+			$request->set_param( 'id', $id );
+			$request->set_param( 'extra_order', '3.25' );
+			$res = \Performant\DropshippingGuard\Rest::save_order_extra( $request );
+			$this->assertSame( 200, $res->get_status() );
+		}
+		$this->assertEquals( $before, \GuardLab::snapshot() );
+		\GuardOrders::teardown();
+	}
+
 	public function test_v2_order_checks_change_nothing_else(): void {
 		update_option(
 			Settings::OPTION,

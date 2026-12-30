@@ -103,6 +103,23 @@ final class SettingsRules {
 	}
 
 	/**
+	 * The extra cost typed on one order: a normalised amount ('0' for empty), or an error.
+	 *
+	 * @param mixed $value Raw input.
+	 * @return string|WP_Error
+	 */
+	public static function validate_extra_order( $value ) {
+		if ( null === $value || ( is_string( $value ) && '' === trim( $value ) ) ) {
+			return '0';
+		}
+		$amount = self::normalise_number( $value, 100000, wc_get_price_decimals() );
+		if ( null === $amount ) {
+			return self::invalid( 'extra_order', 'The extra cost must be from 0 to 100000, with no more decimals than the store uses.' );
+		}
+		return $amount;
+	}
+
+	/**
 	 * Currency code to normalised rate, or the first error.
 	 *
 	 * @param mixed $rates Raw object.
