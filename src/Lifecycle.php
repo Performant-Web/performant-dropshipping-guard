@@ -40,6 +40,8 @@ final class Lifecycle {
 		'_perfguard_margin',
 		'_perfguard_checked',
 		'_perfguard_reviewed',
+		// F12: the extra cost typed on one order is an order result, so uninstall deletes it with the others.
+		'_perfguard_extra_order',
 	);
 
 	private const SITES_PER_PAGE = 100;
