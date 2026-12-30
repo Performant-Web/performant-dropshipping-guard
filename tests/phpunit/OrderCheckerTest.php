@@ -364,4 +364,78 @@ class OrderCheckerTest extends WP_UnitTestCase {
 		$this->assertSame( array( '_perfguard_checked', '_perfguard_cost', '_perfguard_margin', '_perfguard_margin_pct', '_perfguard_revenue', '_perfguard_status' ), $keys );
 		$this->assertSame( 0, $requests );
 	}
+
+	private function typed( int $id, string $amount ): void {
+		$order = wc_get_order( $id );
+		$order->update_meta_data( '_perfguard_extra_order', $amount );
+		$order->save_meta_data();
+	}
+
+	public function test_typed_extra_cost_adds_to_x(): void {
+		$id = $this->ids['C ok'];
+		$this->typed( $id, '4.00' );
+		OrderChecker::check( $id );
+		$this->assertSame( '34.00', $this->meta( $id, '_perfguard_cost' ) );
+		$this->assertSame( '16.00', $this->meta( $id, '_perfguard_margin' ) );
+	}
+
+	public function test_typed_extra_cost_adds_up_with_rules_before_the_filter(): void {
+		$this->rule( 'all', '', '1.00', '0' );
+		$id = $this->ids['C ok'];
+		$this->typed( $id, '4.00' );
+		OrderChecker::check( $id );
+		$this->assertSame( '35.00', $this->meta( $id, '_perfguard_cost' ) );
+	}
+
+	public function test_filter_receives_the_typed_amount_in_the_sum(): void {
+		$seen = null;
+		add_filter(
+			'perfguard_extra_cost',
+			static function ( $x ) use ( &$seen ) {
+				$seen = $x;
+				return $x;
+			}
+		);
+		$id = $this->ids['C ok'];
+		$this->typed( $id, '4.00' );
+		OrderChecker::check( $id );
+		remove_all_filters( 'perfguard_extra_cost' );
+		$this->assertSame( 4.0, $seen );
+	}
+
+	public function test_typed_extra_cost_on_a_no_cost_order_stores_no_cost(): void {
+		$id = $this->ids['C ok'];
+		$this->set_cost( $id, 0.0 );
+		$this->typed( $id, '4.00' );
+		OrderChecker::check( $id );
+		$this->assertSame( 'no_cost', $this->meta( $id, '_perfguard_status' ) );
+		$this->assertFalse( wc_get_order( $id )->meta_exists( '_perfguard_cost' ) );
+	}
+
+	public function test_typed_extra_cost_is_not_converted_at_a_rate(): void {
+		$id = $this->ids['L EUR extras'];
+		$this->v2(
+			'rates',
+			array(
+				'EUR' => array(
+					'rate'  => '1.45',
+					'saved' => 1,
+				),
+			)
+		);
+		$before = OrderChecker::check( $id );
+		$this->assertNotNull( $before['cost'] );
+		$this->typed( $id, '4.00' );
+		$after = OrderChecker::check( $id );
+		$this->assertEqualsWithDelta( $before['cost'] + 4.0, $after['cost'], 0.001 );
+	}
+
+	public function test_check_again_keeps_the_typed_amount(): void {
+		$id = $this->ids['C ok'];
+		$this->typed( $id, '4.00' );
+		OrderChecker::check( $id );
+		OrderChecker::check( $id );
+		$this->assertSame( '4.00', $this->meta( $id, '_perfguard_extra_order' ) );
+		$this->assertSame( '34.00', $this->meta( $id, '_perfguard_cost' ) );
+	}
 }
