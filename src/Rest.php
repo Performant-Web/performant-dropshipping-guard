@@ -102,6 +102,16 @@ final class Rest {
 				),
 			)
 		);
+		$route(
+			'/orders/(?P<id>\d+)/extra',
+			WP_REST_Server::CREATABLE,
+			'save_order_extra',
+			$order_id + array(
+				'extra_order' => array(
+					'type' => array( 'string', 'number' ),
+				),
+			)
+		);
 		$route( '/status', WP_REST_Server::READABLE, 'status' );
 		register_rest_route(
 			self::NAMESPACE,
@@ -212,6 +222,38 @@ final class Rest {
 		}
 		OrderChecker::check( $order );
 		return new WP_REST_Response( self::order_result( $order ) );
+	}
+
+	/**
+	 * POST /orders/<id>/extra: store the extra cost typed on one order. No check runs.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public static function save_order_extra( WP_REST_Request $request ) {
+		$order = self::load_order( $request );
+		if ( is_wp_error( $order ) ) {
+			return $order;
+		}
+		// The PHPStan stub of WC_Order lacks has_status().
+		if ( ! $order->has_status( Listeners::check_statuses() ) ) { // @phpstan-ignore method.notFound
+			return new WP_Error( 'perfguard_not_checkable', __( 'Orders are checked when they become Processing, On hold or Completed.', 'performant-dropshipping-guard' ), array( 'status' => 409 ) );
+		}
+		$amount = SettingsRules::validate_extra_order( $request->get_param( 'extra_order' ) );
+		if ( is_wp_error( $amount ) ) {
+			return $amount;
+		}
+		$stored = (string) $order->get_meta( '_perfguard_extra_order', true, 'edit' );
+		$new    = (float) $amount > 0 ? Money::format( (float) $amount, wc_get_price_decimals() ) : '';
+		if ( $new !== $stored ) {
+			if ( '' === $new ) {
+				$order->delete_meta_data( '_perfguard_extra_order' );
+			} else {
+				$order->update_meta_data( '_perfguard_extra_order', $new );
+			}
+			$order->save_meta_data();
+		}
+		return new WP_REST_Response( array( 'extra_order' => $new ) );
 	}
 
 	/**
