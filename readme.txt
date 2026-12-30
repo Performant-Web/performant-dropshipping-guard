@@ -1,4 +1,5 @@
 === Performant Dropshipping Guard ===
+Contributors: performantweb
 Tags: dropshipping, profit margin, cost of goods, below cost, woocommerce
 Requires at least: 6.8
 Tested up to: 7.2
