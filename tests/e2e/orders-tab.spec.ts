@@ -10,7 +10,7 @@ test.describe( 'Orders tab', () => {
 
 	test.beforeAll( () => {
 		testsCli( `${ SEED } up` );
-		id = testsCli( `${ ORDER } up` ).trim();
+		[ id ] = testsCli( `${ ORDER } up` ).trim().split( ' ' );
 	} );
 
 	test.afterAll( () => {

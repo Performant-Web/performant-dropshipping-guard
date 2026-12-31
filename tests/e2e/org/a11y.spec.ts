@@ -56,7 +56,7 @@ test.describe( 'Org pain suite: accessibility', () => {
 
 	test.beforeAll( () => {
 		testsCli( `${ SEED } up` );
-		id = testsCli( `${ ORDER } up` ).trim();
+		[ id ] = testsCli( `${ ORDER } up` ).trim().split( ' ' );
 	} );
 
 	test.afterAll( () => {

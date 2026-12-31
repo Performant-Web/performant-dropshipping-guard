@@ -29,7 +29,7 @@ test.describe( 'List columns', () => {
 	} );
 
 	test( 'the orders list shows Margin for a checked lab order', async ( { page } ) => {
-		const id = testsCli( `${ ORDER } up` ).trim();
+		const [ id ] = testsCli( `${ ORDER } up` ).trim().split( ' ' );
 		await page.goto( '/wp-admin/admin.php?page=wc-orders' );
 		await expect( page.locator( 'th#perfguard_margin' ) ).toBeVisible();
 		const cell = page.locator( 'table.wp-list-table tbody tr' ).filter( { has: page.locator( `a[href*="${ id }"]` ) } ).locator( 'td.perfguard_margin' ).first();
