@@ -46,7 +46,7 @@ test.describe( 'Org pain suite: admin visual', () => {
 		wpCli( 'option update gmt_offset 0' );
 
 		testsCli( SEED + ' up' );
-		orderId = testsCli( ORDER + ' up' ).trim();
+		[ orderId ] = testsCli( ORDER + ' up' ).trim().split( ' ' );
 		// A full check: the below-cost product and order make the status header red.
 		wpCli( 'performant-guard check' );
 
@@ -81,7 +81,7 @@ test.describe( 'Org pain suite: admin visual', () => {
 				if ( tab.name === 'products' ) {
 					await expect( page.locator( 'table.wp-list-table tbody td.column-product' ).first() ).toBeVisible();
 				} else if ( tab.name === 'orders' ) {
-					await expect( page.locator( 'table.wp-list-table tbody tr', { hasText: `#${ orderId }` } ) ).toBeVisible();
+					await expect( page.locator( 'table.wp-list-table tbody tr', { hasText: new RegExp( `#${ orderId }(?!\\d)` ) } ) ).toBeVisible();
 				} else {
 					await expect( page.getByRole( 'button', { name: 'Save changes' } ) ).toBeVisible();
 				}
