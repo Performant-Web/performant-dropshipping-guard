@@ -72,7 +72,7 @@ test.describe( 'Analytics margin report', () => {
 
 	test.beforeAll( () => {
 		testsCli( `${ SEED } up` );
-		id = testsCli( `${ ORDER } up` ).trim();
+		[ id ] = testsCli( `${ ORDER } up` ).trim().split( ' ' );
 	} );
 
 	test.afterAll( () => {
