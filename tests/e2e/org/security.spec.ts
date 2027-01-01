@@ -15,6 +15,8 @@ const REST: string[] = [
 	'/performant-guard/v1/products/(?P<id>\\d+)/check',
 	'/performant-guard/v1/orders/(?P<id>\\d+)/check',
 	'/performant-guard/v1/orders/(?P<id>\\d+)/review',
+	// POST /orders/<id>/extra (F12, #213): its refusals (logged out, subscriber) are in RestOrdersTest.
+	'/performant-guard/v1/orders/(?P<id>\\d+)/extra',
 	'/performant-guard/v1/status',
 	// GET /report (F11, #151): its refusals (logged out, subscriber) are in RestReportTest.
 	'/performant-guard/v1/report',
