@@ -99,7 +99,7 @@ class ScreenTest extends WP_UnitTestCase {
 		set_current_screen( 'dashboard' );
 		remove_action( 'admin_menu', array( Screen::class, 'add_menu' ), 60 );
 		remove_action( 'admin_enqueue_scripts', array( Screen::class, 'enqueue' ) );
-		( new \ReflectionProperty( Plugin::class, 'booted' ) )->setValue( null, false );
+		perfguard_accessible( new \ReflectionProperty( Plugin::class, 'booted' ) )->setValue( null, false );
 
 		Plugin::boot();
 
