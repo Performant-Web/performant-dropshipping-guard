@@ -19,6 +19,7 @@ if ( ! file_exists( $perfguard_tests_dir . '/includes/functions.php' ) ) {
 define( 'WP_TESTS_PHPUNIT_POLYFILLS_PATH', dirname( __DIR__, 2 ) . '/vendor/yoast/phpunit-polyfills' ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedConstantFound
 
 require_once $perfguard_tests_dir . '/includes/functions.php';
+require_once __DIR__ . '/accessible.php';
 
 // WooCommerce (bin/dev up with WOOCOMMERCE=on). Without it the run exits below, after the WordPress suite has loaded.
 $perfguard_woocommerce = dirname( __DIR__, 3 ) . '/woocommerce/woocommerce.php';

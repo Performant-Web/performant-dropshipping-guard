@@ -143,7 +143,7 @@ class RestReportTest extends WP_UnitTestCase {
 			$order->save();
 		}
 		$pair   = array( min( $ids[0], $ids[1] ), max( $ids[0], $ids[1] ) );
-		$method = new \ReflectionMethod( \Performant\DropshippingGuard\Admin\AnalyticsReport::class, 'orders' );
+		$method = perfguard_accessible( new \ReflectionMethod( \Performant\DropshippingGuard\Admin\AnalyticsReport::class, 'orders' ) );
 		$found  = array();
 		foreach ( $method->invoke( null, $day->getTimestamp(), $day->getTimestamp() + 3600 ) as $order ) {
 			if ( in_array( $order->get_id(), $pair, true ) ) {
